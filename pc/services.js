@@ -1,0 +1,80 @@
+// Internet xizmatlari. getJson/getText tashqaridan beriladi (test uchun ham qulay).
+const { norm, clean } = require('./brain');
+const enc = encodeURIComponent;
+const fmt = n => { const [a, b] = String(Math.round(n * 100) / 100).split('.'); return a.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (b ? ',' + b : ''); };
+const WMO = c => c === 0 ? ['☀️', 'ochiq'] : c <= 2 ? ['🌤️', 'biroz bulutli'] : c === 3 ? ['☁️', 'bulutli'] : c <= 48 ? ['🌫️', 'tuman'] : c <= 67 || (c >= 80 && c <= 82) ? ['🌧️', 'yomg\'ir'] : c <= 77 || c === 85 || c === 86 ? ['❄️', 'qor'] : ['⛈️', 'momaqaldiroq'];
+
+module.exports = ({ getJson, getText, postJson, settings }) => {
+  const S = {};
+  let rates = null, ratesAt = 0, src = '';
+  S.currency = async ({ code, amount, reverse, mult = 1 }) => {
+    if (!rates || Date.now() - ratesAt > 36e5) { try { rates = await getJson('https://cbu.uz/uz/arkhiv-kursov-valyut/json/', 6000); src = 'Markaziy bank'; } catch { const e = await getJson('https://open.er-api.com/v6/latest/USD'); rates = Object.keys(e.rates).map(k => ({ Ccy: k, Rate: e.rates.UZS / e.rates[k], Nominal: 1, Date: new Date(e.time_last_update_unix * 1000).toLocaleDateString('ru-RU') })); src = 'bozor kursi, taxminiy'; } ratesAt = Date.now(); }
+    const one = c => { const r = rates.find(x => x.Ccy === c); return { v: +r.Rate / (+r.Nominal || 1), date: r.Date }; };
+    if (!code && !amount) return ['USD', 'EUR', 'RUB'].map(c => `1 ${c} = ${fmt(one(c).v)} so'm`).join('\n') + `\n(${src}, ${one('USD').date})`;
+    const c = code || 'USD', r = one(c), n = (amount || 1) * mult;
+    return (reverse ? `${fmt(n)} so'm = ${fmt(n / r.v)} ${c}` : `${fmt(n)} ${c} = ${fmt(n * r.v)} so'm`) + `\n(${src}, ${r.date})`;
+  };
+  S.weather = async city => {
+    let name = city || settings().city || 'Qo\'qon', lat = 40.5286, lon = 70.9425;
+    if (!/^qo'qon$/.test(norm(name))) {
+      const alias = { toshkent: 'Tashkent', "farg'ona": 'Fergana', samarqand: 'Samarkand', buxoro: 'Bukhara', andijon: 'Andijan', xiva: 'Khiva', nukus: 'Nukus', namangan: 'Namangan', urganch: 'Urgench', qarshi: 'Qarshi', termiz: 'Termez', jizzax: 'Jizzakh', navoiy: 'Navoiy', guliston: 'Guliston' }[norm(name)] || name;
+      const g = await getJson(`https://geocoding-api.open-meteo.com/v1/search?count=10&name=${enc(alias)}`);
+      const p = g.results && (g.results.find(x => x.country_code === 'UZ') || g.results[0]);
+      if (!p) return { text: `"${name}" degan joyni topolmadim.` };
+      lat = p.latitude; lon = p.longitude;
+    }
+    const w = await getJson(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1`);
+    const c = w.current, d = w.daily, [icon, word] = WMO(c.weather_code), t = Math.round(c.temperature_2m);
+    const rain = d.precipitation_probability_max[0] || 0;
+    const tip = t <= 5 ? 'Issiq kiyinib oling!' : rain >= 60 ? 'Soyabon oling!' : t >= 33 ? 'Suv ichishni unutmang!' : '';
+    name = name[0].toUpperCase() + name.slice(1);
+    return { icon, temp: t, cold: t <= 5, text: `${name}: ${t}°, ${word}.\nBugun ${Math.round(d.temperature_2m_min[0])}° … ${Math.round(d.temperature_2m_max[0])}°, yog'in ehtimoli ${rain}%.${tip ? '\n' + tip : ''}` };
+  };
+  S.song = async q => {
+    const page = 'https://www.youtube.com/results?search_query=' + enc(q);
+    try { const m = /"videoRenderer":\{"videoId":"([\w-]{11})"/.exec(await getText(page)); if (m) return 'https://www.youtube.com/watch?v=' + m[1]; } catch { }
+    return page;
+  };
+  // Miya: Claude kaliti bo'lsa Claude, bo'lmasa Gemini
+  const claude = async (sys, msgs) => {
+    const r = await postJson('https://api.anthropic.com/v1/messages', { model: 'claude-haiku-5-5', max_tokens: 1200, ...(sys ? { system: sys } : {}), messages: msgs }, { 'x-api-key': settings().ckey, 'anthropic-version': '2023-06-01' });
+    const out = (r.content || []).filter(p => p.type === 'text').map(p => p.text).join('').trim(); if (!out) throw new Error('bo\'sh javob'); return out;
+  };
+  const call = async body => {
+    const go = m => postJson(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, body, { 'x-goog-api-key': settings().key });
+    let r; try { r = await go('gemini-flash-latest'); } catch (e) { if (!/HTTP 404/.test(e.message)) throw e; r = await go('gemini-3.8-flash'); }
+    const out = (r.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim();
+    if (!out) throw new Error('bo\'sh javob');
+    return out;
+  };
+  S.gemini = async parts => (await call({ contents: [{ parts }] })).replace(/\*\*/g, '');
+  // Erkin suhbat: javob va bajariladigan ishlar ro'yxati
+  S.chat = async (q, { history, facts, reminders, name }) => {
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    const sys = `Sen ${name} — foydalanuvchining kompyuter ekranida yashaydigan aqlli, samimiy yordamchisan. O'zbek tilida (lotin), sizlab, odamdek sodda va qisqa gapir (odatda 1-4 gap). Bilmasang yoki ma'lumot eskirgan bo'lishi mumkin bo'lsa, ochiq ayt, to'qima. Markdown ishlatma.
+Hozir: ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}, shahar: ${settings().city}.
+Foydalanuvchi haqida eslab qolganlaring: ${facts.length ? facts.join('; ') : "hozircha yo'q"}.
+Eslatmalari: ${reminders.length ? reminders.map(x => new Date(x.at).toLocaleString('ru-RU') + ' ' + x.text).join('; ') : "yo'q"}.
+Faqat JSON qaytar: {"reply":"javob","actions":[...]}. actions — hozir bajariladigan ishlar, tartib bilan, kerak bo'lmasa bo'sh. Mumkin bo'lganlari:
+{"type":"song","q":"qidiruv"} qo'shiq qo'yish; {"type":"open","q":"nom"} dastur, papka yoki sayt ochish; {"type":"google","q":""}; {"type":"map","q":""}; {"type":"weather","city":""}; {"type":"currency","code":"USD","amount":100,"reverse":false} (reverse: so'mdan valyutaga); {"type":"remind","minutes":10,"text":""} yoki {"type":"remind","at":"YYYY-MM-DDTHH:MM","text":""}; {"type":"reminders"}; {"type":"remember","text":""} foydalanuvchi eslab qolishni so'rasa (parol, karta va hujjat raqamlarini hech qachon); {"type":"dance"}, {"type":"joke"}, {"type":"riddle"}, {"type":"game"}, {"type":"sleep"}, {"type":"exercise"}.
+Ob-havo va kursni o'zing aytma, action qo'y. Ro'yxatda yo'q ishni bajardim dema, qila olmasligingni ayt.`;
+    const out = settings().ckey ? await claude(sys, [...history.map(h => ({ role: h.r === 'model' ? 'assistant' : 'user', content: h.t })), { role: 'user', content: q }]) : await call({ systemInstruction: { parts: [{ text: sys }] }, contents: [...history.map(h => ({ role: h.r, parts: [{ text: h.t }] })), { role: 'user', parts: [{ text: q }] }], generationConfig: { responseMimeType: 'application/json' } });
+    let j; try { j = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)); } catch { return { text: out.startsWith('{') ? "Tushunolmadim, boshqacha aytib ko'ring." : out.slice(0, 1200), actions: [] }; }
+    return { text: String(j.reply || '').replace(/\*\*/g, '').slice(0, 1200), actions: (Array.isArray(j.actions) ? j.actions : []).slice(0, 5).map(x => clean(x)).filter(Boolean) };
+  };
+  S.translate = async (text, to) => {
+    if (settings().ckey) return claude('', [{ role: 'user', content: `Translate the text to language "${to}". Return only the translation.\n\n${text}` }]);
+    if (settings().key) return S.gemini([{ text: `Translate the text to language "${to}". Return only the translation.\n\n${text}` }]);
+    const from = /[а-яё]/i.test(text) ? 'ru' : to === 'uz' ? 'en' : 'uz';
+    const r = await getJson(`https://api.mymemory.translated.net/get?q=${enc(text.slice(0, 450))}&langpair=${from}|${to}`);
+    if (+r.responseStatus !== 200) throw new Error('tarjima');
+    return r.responseData.translatedText;
+  };
+  S.ask = async q => {
+    const topic = q.replace(/[?!.]+$/, '').replace(/\s+(nima|kim|qanday|haqida|degani|bu|o'zi|deganda|tushuntir\S*|ayt\S*|ber\S*)(?=\s|$)/gi, ' ').trim();
+    const s = await getJson(`https://uz.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=${enc(topic)}&gsrlimit=1&prop=extracts&exintro=1&explaintext=1&exsentences=3`);
+    const p = s.query && Object.values(s.query.pages)[0];
+    return p && p.extract ? { text: p.extract.trim().slice(0, 600) + '\n(Vikipediya)' } : { none: true };
+  };
+  return S;
+};

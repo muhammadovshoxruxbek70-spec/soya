@@ -1,0 +1,214 @@
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, net, globalShortcut, powerMonitor, nativeImage, dialog, safeStorage, session } = require('electron');
+const path = require('path'), fs = require('fs'), { spawn } = require('child_process');
+const { context, parseAll, best, site } = require('./brain');
+const W = 340, H = 640; let HOTKEY = '';
+const CHARS = require('./chars');
+let house, win, tray, watcher, data, file, drag = null, quitting = false;
+
+if (!app.requestSingleInstanceLock()) app.exit(0);
+app.on('second-instance', (e, argv) => { if (!win) return; if (argv.includes('--uy')) openHouse(); else { win.showInactive(); send('open'); } });
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion'); // ustida boshqa shaffof oyna bo'lsa ham uy chizilaversin
+app.commandLine.appendSwitch('enable-unsafe-swiftshader'); // videokarta 3D ni eplamasa, protsessorda chizadi
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
+// Nosozlik daftari: faqat ish stolidagi Yordamchi papkasida, internetga chiqmaydi
+const note = (...a) => { try { const d = path.join(app.getPath('desktop'), 'Yordamchi'); if (fs.existsSync(d)) { const f = path.join(d, 'holat.txt'); if (fs.existsSync(f) && fs.statSync(f).size > 2e5) fs.unlinkSync(f); fs.appendFileSync(f, new Date().toLocaleTimeString() + ' ' + a.join(' ') + '\n'); } } catch { } };
+app.on('child-process-gone', (e, d) => note('jarayon', JSON.stringify(d)));
+
+const send = (ch, x) => win && !win.isDestroyed() && win.webContents.send(ch, x);
+const load = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; } };
+const save = () => { try { fs.writeFileSync(file + '.tmp', JSON.stringify(data)); fs.renameSync(file + '.tmp', file); } catch (e) { console.error(e.message); } };
+const dec = k => { try { return data[k] ? safeStorage.decryptString(Buffer.from(data[k], 'base64')) : ''; } catch { return ''; } }, key = () => dec('key');
+const http = async (url, o = {}, again = true) => {
+  let r, bad; try { r = await net.fetch(url, { ...o, signal: AbortSignal.timeout(o.ms || 25000) }); } catch (e) { bad = e; }
+  if (again && (bad || r.status >= 500)) { await new Promise(k => setTimeout(k, 1200)); return http(url, o, false); }
+  if (bad) throw new Error('ULANISH ' + new URL(url).host + ' ' + bad.message);
+  if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + new URL(url).host); return r;
+};
+const svc = require('./services')({
+  getJson: async (u, ms) => (await http(u, ms ? { ms } : {}, !ms)).json(), getText: async u => (await http(u)).text(),
+  postJson: async (u, b, h) => (await http(u, { method: 'POST', headers: { 'content-type': 'application/json', ...h }, body: JSON.stringify(b) })).json(),
+  settings: () => ({ city: data.city, key: key(), ckey: dec('ckey') }),
+});
+// Ish stoli va Pusk menyusidagi nomlar bo'yicha ochadi, topilmasa mashhur saytni ochadi
+async function openThing(q) {
+  const items = [], walk = (d, deep) => { let l = []; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const f of l) { const p = path.join(d, f.name); if (/\.(lnk|url)$/i.test(f.name)) { if (!/uninstall|удал|o'chirish/i.test(f.name)) items.push([f.name.replace(/\.\w+$/, ''), p]); } else if (deep > 0 && f.isDirectory()) walk(p, deep - 1); else if (deep === 0 && !f.isFile()) items.push([f.name, p]); } };
+  walk(app.getPath('desktop'), 0);
+  if (process.platform === 'win32') for (const b of [process.env.APPDATA, process.env.ProgramData]) if (b) walk(path.join(b, 'Microsoft', 'Windows', 'Start Menu', 'Programs'), 3);
+  const i = best(q, items.map(x => x[0]));
+  if (i >= 0 && !(await shell.openPath(items[i][1]))) return items[i][0];
+  const u = site(q); if (u) { open(u); return u.replace('https://', '').replace('www.', ''); }
+  return null;
+}
+const open = u => { if (/^https:\/\//.test(u)) shell.openExternal(u); };
+
+// Oyna ekrandan chiqib turishi mumkin (ko'rinmas qismi), personajning o'zi esa doim ekranda: buni body.js hisoblaydi
+const place = (x, y) => { if (Number.isFinite(x) && Number.isFinite(y)) win.setBounds({ x: Math.round(x), y: Math.round(y), width: W, height: H }); };
+const geo = () => { const b = win.getBounds(), c = drag || !win.isVisible() ? screen.getCursorScreenPoint() : { x: b.x + W / 2, y: b.y + H / 2 }; return { x: b.x, y: b.y, area: screen.getDisplayNearestPoint({ x: Math.round(c.x), y: Math.round(c.y) }).workArea }; };
+
+const publicState = () => ({ name: data.name, char: data.char, city: data.city, hasKey: !!(data.key || data.ckey), hasVoice: !!data.key, walk: data.walk, watch: data.watch, image: data.image || null, best: data.best || 0 });
+
+function menu() {
+  const t = (label, k) => ({ label, type: 'checkbox', checked: !!data[k], click: () => { data[k] = !data[k]; save(); if (k === 'watch') watch(); send('state', publicState()); menu(); } });
+  const m = Menu.buildFromTemplate([
+    { label: 'Uyini ochish', click: () => openHouse() },
+    { label: 'Gaplashish', click: () => { win.showInactive(); send('open'); } },
+    { label: `Ovoz bilan gapirish${HOTKEY ? ' (' + HOTKEY.replace('Control', 'Ctrl').replace('Space', 'Probel') + ')' : ''}`, click: () => { win.showInactive(); send('voice'); } },
+    { label: 'Sozlamalar', click: () => { win.showInactive(); send('settings'); } },
+    { type: 'separator' },
+    t('Ekranda yursin', 'walk'), t('Nima qilayotganimga qarab gapirsin', 'watch'),
+    { label: 'Kompyuter yonganda o\'zi chiqsin', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: i => app.setLoginItemSettings({ openAtLogin: i.checked }) },
+    { type: 'separator' },
+    { label: 'Qiyofasi', submenu: CHARS.map(c => ({ label: `${c.name} (${c.about})`, type: 'radio', checked: !data.image && data.char === c.id, click: () => { if (CHARS.some(x => x.name === data.name)) data.name = c.name; data.char = c.id; delete data.image; save(); send('state', publicState()); if (house) house.reload(); menu(); } })) },
+    { label: 'Suhbat xotirasini tozalash', enabled: true, click: () => { data.history = []; data.facts = []; save(); send('say', 'Suhbat xotirasi tozalandi.'); } },
+    { label: 'O\'z personajimni qo\'yish (PNG)…', click: pickImage },
+    { type: 'separator' },
+    { label: 'Yashirish / ko\'rsatish', click: () => win.isVisible() ? win.hide() : win.showInactive() },
+    { label: 'Chiqish', click: () => app.quit() },
+  ]);
+  if (tray) tray.setContextMenu(m);
+  return m;
+}
+// Uy ochilsa personaj ichkariga kiradi, yopilsa ekranga qaytadi
+function openHouse() {
+  if (house) { house.show(); house.focus(); return; }
+  house = new BrowserWindow({ width: 1120, height: 740, minWidth: 720, minHeight: 520, autoHideMenuBar: true, backgroundColor: '#0b1220', title: data.name + 'ning uyi', icon: path.join(__dirname, 'house.png'), webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false } });
+  const hw = house.webContents; note('uy ochildi', JSON.stringify(app.getGPUFeatureStatus()));
+  hw.on('console-message', (e, l, t) => { if (l >= 2) note('uy:', t.slice(0, 400)); }); hw.on('render-process-gone', (e, d) => note('uy yiqildi', JSON.stringify(d))); hw.on('did-fail-load', (e, c, d) => note('yuklanmadi', c, d)); hw.on('unresponsive', () => note('uy qotdi'));
+  setTimeout(() => { if (house) hw.executeJavaScript('JSON.stringify({v:document.visibilityState,w:innerWidth,st:document.getElementById("st").textContent,f:window.FR||0,gl:window.GLR||""})').then(s => note('10 soniya', s), e => note('javob yo\'q', e.message)); }, 10000);
+  house.removeMenu(); house.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); house.webContents.on('will-navigate', e => e.preventDefault());
+  house.loadFile(path.join(__dirname, 'house.html')); win.hide();
+  house.on('closed', () => { house = null; if (!quitting) win.showInactive(); });
+}
+async function pickImage() {
+  const r = await dialog.showOpenDialog({ title: 'Personaj rasmi (foni shaffof PNG)', filters: [{ name: 'Rasm', extensions: ['png', 'webp', 'gif'] }], properties: ['openFile'] });
+  if (r.canceled) return;
+  const f = r.filePaths[0];
+  if (fs.statSync(f).size > 8e6) return send('say', 'Rasm juda katta, 8 MB dan kichigini tanlang.');
+  data.image = `data:image/${path.extname(f).slice(1).toLowerCase()};base64,` + fs.readFileSync(f).toString('base64');
+  save(); send('state', publicState()); menu();
+}
+
+function watch() {
+  if (watcher) { watcher.kill(); watcher = null; }
+  if (!data.watch || process.platform !== 'win32') return;
+  watcher = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'watch.ps1'), '-ParentId', String(process.pid)], { windowsHide: true });
+  let buf = ''; watcher.stdout.setEncoding('utf8');
+  watcher.stdout.on('data', d => {
+    buf += d; const l = buf.split(/\r?\n/); buf = l.pop();
+    for (const s of l) { const i = s.indexOf('\t'); const c = i >= 0 && context(s.slice(i + 1), s.slice(0, i)); if (c) send('context', c); }
+  });
+  watcher.on('error', () => { });
+}
+
+function reminders() {
+  const now = Date.now(), due = data.reminders.filter(r => r.at <= now);
+  if (!due.length) return;
+  data.reminders = data.reminders.filter(r => r.at > now); save();
+  win.showInactive(); due.forEach(r => send('reminder', r));
+}
+
+// O'zini yangilash: ish stolidagi Yordamchi/app papkasiga yangi versiya to'liq tushsa, nusxalab, qayta ochiladi
+function selfUpdate() {
+  try {
+    const src = path.join(app.getPath('desktop'), 'Yordamchi', 'app'), mf = path.join(src, 'versiya.json'), mine = path.join(__dirname, 'versiya.json');
+    if (!app.isPackaged && !process.env.SOYA_TEST) return; if (!fs.existsSync(mf)) return;
+    const n = JSON.parse(fs.readFileSync(mf, 'utf8')); let o = { v: 0 }; try { o = JSON.parse(fs.readFileSync(mine, 'utf8')); } catch { }
+    if (!(n.v > o.v)) return; const names = Object.keys(n.files);
+    if (!names.length || names.some(f => f !== path.basename(f))) return;
+    const buf = names.map(f => fs.readFileSync(path.join(src, f))); if (names.some((f, i) => require('crypto').createHash('sha256').update(buf[i]).digest('hex') !== n.files[f])) return; // hali to'liq tushmagan
+    names.forEach((f, i) => fs.writeFileSync(path.join(__dirname, f), buf[i])); fs.writeFileSync(mine, JSON.stringify(n)); data.updated = n.v; save(); note('yangilandi', n.v); app.relaunch({ args: [] }); app.exit(0);
+  } catch (e) { note('yangilanmadi', e.message); }
+}
+// Claude ilovasi yopiq bo'lsa ham: yangi versiyani GitHub'dan oladi
+const RAW = 'https://raw.githubusercontent.com/muhammadovshoxruxbek70-spec/soya/main/pc/';
+async function netUpdate() {
+  try {
+    if (!app.isPackaged && !process.env.SOYA_TEST) return; const mine = path.join(__dirname, 'versiya.json'); let o = { v: 0 }; try { o = JSON.parse(fs.readFileSync(mine, 'utf8')); } catch { }
+    const n = JSON.parse(await (await http(RAW + 'versiya.json?t=' + Math.floor(Date.now() / 6e4))).text()); if (!(n.v > o.v)) return; const names = Object.keys(n.files); if (!names.length || names.some(f => f !== path.basename(f))) return;
+    const buf = []; for (const f of names) { const b = Buffer.from(await (await http(RAW + f + '?v=' + n.v)).arrayBuffer()); if (require('crypto').createHash('sha256').update(b).digest('hex') !== n.files[f]) return note('yangilanish: fayl mos emas', f); buf.push(b); }
+    names.forEach((f, i) => fs.writeFileSync(path.join(__dirname, f), buf[i])); fs.writeFileSync(mine, JSON.stringify(n)); data.updated = n.v; save(); note('internetdan yangilandi', n.v); app.relaunch({ args: [] }); app.exit(0);
+  } catch (e) { note('internetdan yangilanmadi', e.message); }
+}
+app.whenReady().then(() => {
+  file = path.join(app.getPath('userData'), 'data.json');
+  data = { name: 'Soya', char: 'ninja', city: 'Qo\'qon', walk: true, watch: true, reminders: [], history: [], facts: [], ...load() };
+  if (data.name === 'Barsbek' && data.char === 'ninja') data.name = 'Soya';
+  // Birinchi ishga tushishda avtomatik yonishni yoqadi; menyudan o'chirsa, qayta yoqilmaydi
+  if (process.platform === 'win32' && !data.autoSet) { app.setLoginItemSettings({ openAtLogin: true }); data.autoSet = true; save(); }
+  session.defaultSession.setPermissionRequestHandler((wc, p, cb) => cb(p === 'media'));
+  const a = screen.getPrimaryDisplay().workArea;
+  win = new BrowserWindow({
+    width: W, height: H, x: a.x + a.width - W - 40, y: a.y + a.height - H, transparent: true, frame: false, resizable: false, maximizable: false, fullscreenable: false,
+    skipTaskbar: true, alwaysOnTop: true, hasShadow: false, show: false, icon: path.join(__dirname, 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
+  });
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setIgnoreMouseEvents(true, { forward: true });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', e => e.preventDefault());
+  win.on('close', e => { if (!quitting) { e.preventDefault(); win.hide(); } });
+  win.loadFile(path.join(__dirname, 'pet.html')); win.once('ready-to-show', () => { if (process.argv.includes('--uy')) openHouse(); else win.showInactive(); });
+  tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'icon.png')).resize({ width: 32, height: 32 }));
+  tray.setToolTip('Yordamchi'); tray.on('click', () => { win.showInactive(); send('open'); });
+  menu(); watch();
+  // Birinchi bo'sh tugmalar birikmasini oladi (ba'zilari boshqa dasturlarda band bo'ladi)
+  HOTKEY = ['Control+Alt+Space', 'Control+Shift+Space', 'Alt+Shift+S', 'Control+Alt+F9'].find(k => { try { return globalShortcut.register(k, () => { win.showInactive(); send('voice'); }); } catch { return false; } }) || '';
+  note('ovoz tugmasi', HOTKEY || 'yoq'); menu(); const hk = HOTKEY.replace('Control', 'Ctrl').replace('Space', 'Probel'); win.webContents.once('did-finish-load', () => send('hotkey', hk)); send('hotkey', hk);
+  setInterval(() => { if (win.isVisible()) send('cursor', screen.getCursorScreenPoint()); }, 70);
+  setInterval(reminders, 1000); setTimeout(selfUpdate, 4000); setInterval(selfUpdate, 15000); setTimeout(netUpdate, 25000); setInterval(netUpdate, 36e5);
+  if (data.updated) { delete data.updated; save(); setTimeout(() => send('say', 'Yangilandim! Yangi narsalarni sinab ko\'ring.'), 5000); }
+  let busy = 0; // tinimsiz ishlangan daqiqa
+  setInterval(() => { const idle = powerMonitor.getSystemIdleTime(); busy = idle > 300 ? 0 : busy + 1; if (busy >= 60) { busy = 0; send('rest'); } }, 6e4);
+  screen.on('display-metrics-changed', () => send('geo', geo()));
+});
+app.on('before-quit', () => { quitting = true; if (watcher) watcher.kill(); });
+app.on('will-quit', () => globalShortcut.unregisterAll());
+
+ipcMain.handle('parse', (e, t) => parseAll(String(t).slice(0, 600)));
+ipcMain.handle('state', publicState);
+ipcMain.handle('set', (e, s) => {
+  for (const k of ['name', 'city']) if (typeof s[k] === 'string' && s[k].trim()) data[k] = s[k].trim().slice(0, 40);
+  if (typeof s.best === 'number') data.best = s.best;
+  if (typeof s.key === 'string' && s.key.trim()) { if (!safeStorage.isEncryptionAvailable()) throw new Error('shifrlash yo\'q'); data[s.key.trim().startsWith('sk-ant-') ? 'ckey' : 'key'] = safeStorage.encryptString(s.key.trim()).toString('base64'); }
+  if (s.removeKey) { delete data.key; delete data.ckey; }
+  save(); return publicState();
+});
+ipcMain.on('pos', (e, x, y) => { if (!drag) place(x, y); });
+ipcMain.handle('geo', geo);
+ipcMain.on('mouse', (e, on) => win.setIgnoreMouseEvents(!on, { forward: true }));
+ipcMain.on('callOut', () => { if (house) house.close(); });
+ipcMain.on('focus', () => win.focus());
+ipcMain.on('menu', () => menu().popup({ window: win }));
+ipcMain.on('drag', (e, on) => {
+  clearInterval(drag); drag = null; if (!on) return;
+  const c = screen.getCursorScreenPoint(), b = win.getBounds(), ox = c.x - b.x, oy = c.y - b.y;
+  drag = setInterval(() => { const q = screen.getCursorScreenPoint(); place(q.x - ox, q.y - oy); }, 16);
+});
+ipcMain.handle('do', async (e, type, a) => {
+  try {
+    switch (type) {
+      case 'currency': return { text: await svc.currency(a) };
+      case 'weather': return await svc.weather(a.city);
+      case 'translate': return { text: await svc.translate(a.text, a.to) };
+      case 'ask': {
+        if (!data.key && !data.ckey) return await svc.ask(a.q);
+        const r = await svc.chat(a.q, { history: data.history, facts: data.facts, reminders: data.reminders, name: data.name });
+        data.history.push({ r: 'user', t: a.q }, { r: 'model', t: JSON.stringify({ reply: r.text, actions: r.actions }) }); data.history = data.history.slice(-24); save();
+        return r;
+      }
+      case 'remember': data.facts = [...data.facts.filter(x => x !== a.text), String(a.text).slice(0, 200)].slice(-40); save(); return {};
+      case 'open': return { ok: await openThing(String(a.q)) };
+      case 'song': open(await svc.song(a.q)); return {};
+      case 'map': open('https://www.google.com/maps/search/' + encodeURIComponent(a.q)); return {};
+      case 'google': open('https://www.google.com/search?q=' + encodeURIComponent(a.q)); return {};
+      case 'keypage': open('https://aistudio.google.com/apikey'); return {};
+      case 'remind': data.reminders.push({ at: +a.at, text: String(a.text).slice(0, 200) }); save(); return {};
+      case 'reminders': return { list: [...data.reminders].sort((x, y) => x.at - y.at) };
+      case 'hear': return { text: await svc.gemini([{ text: 'Audiodagi o\'zbekcha gapni lotin yozuvida aynan yozib ber. Faqat matn. Gap bo\'lmasa: -' }, { inline_data: { mime_type: 'audio/wav', data: a.wav } }]) };
+    }
+  } catch (err) {
+    note('xato', type, err.message); const x = err.message, h = +(/HTTP (\d+)/.exec(x) || [])[1] || 0, ai = /googleapis|anthropic/.test(x);
+    return { error: /ULANISH/.test(x) ? (net.isOnline() ? 'host' : 'net') : ai && [400, 401, 403].includes(h) ? 'key' : ai && h === 429 ? 'limit' : 'svc', code: h };
+  }
+});
