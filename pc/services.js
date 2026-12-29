@@ -48,10 +48,19 @@ module.exports = ({ getJson, getText, postJson, settings }) => {
     return out;
   };
   S.gemini = async parts => (await call({ contents: [{ parts }] })).replace(/\*\*/g, '');
+  // Yosh, jarangdor bola ovozi
+  let ttsOff = 0;
+  S.tts = async text => {
+    if (!settings().key || Date.now() < ttsOff) return '';
+    const go = m => postJson('https://generativelanguage.googleapis.com/v1beta/interactions', { model: m, store: false, input: [{ type: 'user_input', content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style: 'a cheerful young boy speaking Uzbek, sweet, bright, ringing and lively voice, natural conversation' }] }] }], response_format: { type: 'audio' }, generation_config: { speech_config: [{ voice: 'Puck' }] } }, { 'x-goog-api-key': settings().key });
+    const find = o => { if (!o || typeof o !== 'object') return ''; if (typeof o.data === 'string' && o.data.length > 1000) return o.data; for (const v of Object.values(o)) { const d = find(v); if (d) return d; } return ''; };
+    let r; try { r = await go('gemini-3.8-flash-lite-tts'); } catch { try { r = await go('gemini-3.8-flash-tts'); } catch (e) { ttsOff = Date.now() + 3e5; throw e; } } const d = find(r); if (!d) return ''; const b = Buffer.from(d, 'base64'); if (b.toString('latin1', 0, 4) === 'RIFF') return d;
+    const h = Buffer.alloc(44); h.write('RIFF', 0); h.writeUInt32LE(36 + b.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(24000, 24); h.writeUInt32LE(48000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(b.length, 40); return Buffer.concat([h, b]).toString('base64');
+  };
   // Erkin suhbat: javob va bajariladigan ishlar ro'yxati
   S.chat = async (q, { history, facts, reminders, name }) => {
     const d = new Date(), p = n => String(n).padStart(2, '0');
-    const sys = `Sen ${name} — foydalanuvchining kompyuter ekranida yashaydigan aqlli, samimiy yordamchisan. O'zbek tilida (lotin), sizlab, odamdek sodda va qisqa gapir (odatda 1-4 gap). Bilmasang yoki ma'lumot eskirgan bo'lishi mumkin bo'lsa, ochiq ayt, to'qima. Markdown ishlatma.
+    const sys = `Sen ${name} — foydalanuvchining kompyuter ekranida yashaydigan aqlli, samimiy yordamchisan. O'zbek tilida (lotin), sizlab, xuddi yaqin do'stdek jonli va samimiy suhbatlash. Javobing ovoz chiqarib o'qilishi mumkin: qisqa (1-3 gap), og'zaki tilda, emoji, qavs va ro'yxatlarsiz yoz. O'rni kelsa bitta qiziq savol berib suhbatni davom ettir, lekin har safar emas. Gap ovozdan yozib olingan bo'lishi mumkin: xato so'zlarning ma'nosini o'zing tushun. Bilmasang yoki ma'lumot eskirgan bo'lishi mumkin bo'lsa, ochiq ayt, to'qima. Markdown ishlatma.
 Hozir: ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}, shahar: ${settings().city}.
 Foydalanuvchi haqida eslab qolganlaring: ${facts.length ? facts.join('; ') : "hozircha yo'q"}.
 Eslatmalari: ${reminders.length ? reminders.map(x => new Date(x.at).toLocaleString('ru-RU') + ' ' + x.text).join('; ') : "yo'q"}.

@@ -1,12 +1,13 @@
 const $ = i => document.getElementById(i), pet = $('pet');
-let st = {}, mode = 'idle', busyUntil = 0, hideT, propT, game = null, asleep = false, weak = false, rec = null, usedJ = {}, last = {};
+let st = {}, mode = 'idle', busyUntil = 0, hideT, propT, game = null, asleep = false, weak = false, usedJ = {}, last = {};
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const fresh = (a, k) => { usedJ[k] = (usedJ[k] ?? Math.floor(Math.random() * a.length)) + 1; return a[usedJ[k] % a.length]; };
 const rest = () => weak ? 'weak' : asleep ? 'sleep' : 'idle';
 function act(m, ms) { mode = m; Body.act(m); pet.className = 'hit ' + m; busyUntil = ms ? Date.now() + ms : 0; }
 function prop(e, ms = 7000) { $('prop').textContent = ''; void $('prop').offsetWidth; $('prop').textContent = e || ''; clearTimeout(propT); if (e) propT = setTimeout(() => $('prop').textContent = '', ms); }
 function fx(e, n = 8) { for (let i = 0; i < n; i++) setTimeout(() => { const s = document.createElement('i'); s.textContent = e; s.style.left = 60 + Math.random() * 210 + 'px'; s.style.bottom = 40 + Math.random() * 80 + 'px'; $('fx').append(s); setTimeout(() => s.remove(), 1700); }, i * 230); }
-function say(text, { m = 'talk', ms, btns = [], keep } = {}) {
+function say(text, { m = 'talk', ms, btns = [], keep, mute, voice: loud } = {}) {
+  if (((Talk.active && !keep) || loud) && !mute && st.hasVoice && st.voice) Talk.speak(text);
   ms = ms || Math.min(22000, 3500 + text.length * 65);
   $('text').textContent = text; $('text').scrollTop = 0; $('btns').replaceChildren(...btns.map(([l, f]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = l; b.onclick = f; return b; }));
   $('bubble').hidden = true; void $('bubble').offsetWidth; $('bubble').hidden = false; Body.fit(); clearTimeout(hideT);
@@ -14,7 +15,7 @@ function say(text, { m = 'talk', ms, btns = [], keep } = {}) {
   act(m, Math.min(ms, m === 'talk' ? 3500 : 7000));
 }
 const hush = () => { $('bubble').hidden = true; };
-const quiet = () => !$('panel').hidden || !$('setup').hidden || !!rec;
+const quiet = () => !$('panel').hidden || !$('setup').hidden || Talk.active;
 
 const CHIPS = [["🎵 Qo'shiq", "Qo'shiq qo'y"], ["💵 Kurs", "Valyuta kursi"], ["🌤️ Ob-havo", "Ob-havo"], ["😄 Hazil", "Hazil ayt"], ["❓ Topishmoq", "Topishmoq"], ["🎮 O'yin", "O'yin"], ["⏰ Eslatma", "eslat"], ["🌐 Tarjima", "tarjima"]];
 $('chips').append(...CHIPS.map(([l, q]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = l; b.onclick = () => run(q); return b; }));
@@ -96,7 +97,7 @@ api.on('open', () => openPanel()); api.on('settings', settings); api.on('say', t
 api.on('geo', g => Body.set(g)); api.on('cursor', c => Body.cursor(c)); api.geo().then(g => Body.set(g));
 api.on('hotkey', k => { $('mic').title = `Gapirish (${k})`; });
 api.on('state', s => { st = s; look(); });
-const look = () => { Body.walk(st.walk); Body.look(st.char === 'ninja' && !st.image); if ($('bars').dataset.c !== st.char) { $('bars').innerHTML = CHAR(st.char).svg; $('bars').dataset.c = st.char; } $('custom').hidden = !st.image; $('bars').style.display = st.image ? 'none' : ''; if (st.image) $('custom').src = st.image; };
+const look = () => { Talk.sync(); Body.walk(st.walk); Body.look(st.char === 'ninja' && !st.image); if ($('bars').dataset.c !== st.char) { $('bars').innerHTML = CHAR(st.char).svg; $('bars').dataset.c = st.char; } $('custom').hidden = !st.image; $('bars').style.display = st.image ? 'none' : ''; if (st.image) $('custom').src = st.image; };
 
 function settings() { $('panel').hidden = true; hush(); $('setup').hidden = false; Body.fit(); $('sName').value = st.name; $('sCity').value = st.city; $('sKey').value = ''; $('sKey').placeholder = st.hasKey ? 'saqlangan' : 'ixtiyoriy'; $('delKey').hidden = !st.hasKey; api.focus(); }
 $('setup').onsubmit = async e => { e.preventDefault(); try { st = await api.set({ name: $('sName').value, city: $('sCity').value, key: $('sKey').value }); closePanel(); say('Saqladim!', { m: 'happy' }); } catch { say('Kalitni saqlab bo\'lmadi.'); } };
@@ -105,30 +106,8 @@ $('delKey').onclick = async e => { e.preventDefault(); st = await api.set({ remo
 
 // Ovoz: bir marta bosilsa yozadi, yana bosilsa yuboradi
 $('mic').onclick = voice;
-async function voice() {
-  if (rec) return rec.stop();
-  asleep = false;
-  if (!st.hasVoice) { openPanel(false); return say("Ovozingizni tushunishim uchun bepul Gemini kaliti kerak. Hozircha yozib gaplashsak bo'ladi.", { ms: 12000, btns: [['Kalit qo\'yish', settings]] }); }
-  let s; try { s = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return say('Mikrofon topilmadi yoki ruxsat yo\'q.'); }
-  const chunks = [], mr = new MediaRecorder(s), stop = setTimeout(() => mr.state === 'recording' && mr.stop(), 15000);
-  rec = mr; $('mic').classList.add('on'); prop('🎤', 15000); say("Eshityapman… Tugatgach yana bosing.", { m: 'think', keep: true }); busyUntil = Date.now() + 15000;
-  mr.ondataavailable = e => chunks.push(e.data);
-  mr.onstop = async () => {
-    clearTimeout(stop); rec = null; $('mic').classList.remove('on'); s.getTracks().forEach(t => t.stop());
-    const r = await ask('hear', { wav: await wav(new Blob(chunks)) }); if (!r) return;
-    if (r.text === '-') return say('Eshitolmadim, yana bir marta ayting.');
-    run(r.text);
-  };
-  mr.start();
-}
-async function wav(blob) {
-  const c = new AudioContext(), b = await c.decodeAudioData(await blob.arrayBuffer()); c.close();
-  const o = new OfflineAudioContext(1, Math.ceil(b.duration * 16000), 16000), n = o.createBufferSource(); n.buffer = b; n.connect(o.destination); n.start();
-  const d = (await o.startRendering()).getChannelData(0), v = new DataView(new ArrayBuffer(44 + d.length * 2)), w = (p, s) => [...s].forEach((x, i) => v.setUint8(p + i, x.charCodeAt(0)));
-  w(0, 'RIFF'); v.setUint32(4, 36 + d.length * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, d.length * 2, true);
-  d.forEach((x, i) => v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true));
-  const u = new Uint8Array(v.buffer); let t = ''; for (let i = 0; i < u.length; i += 8192) t += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(t);
-}
+function voice() { if (!st.hasVoice) { openPanel(false); return say("Ovozingizni tushunishim uchun bepul Gemini kaliti kerak. Hozircha yozib gaplashsak bo'ladi.", { ms: 12000, btns: [['Kalit qo\'yish', settings]] }); } Talk.press(); }
+api.on('enroll', () => st.hasVoice ? Talk.enroll() : voice());
 
 // Sichqoncha: bo'sh joy bosilsa, ortidagi oynaga o'tadi
 let over = null, down = null, dragging = false;
@@ -161,4 +140,4 @@ if (navigator.getBattery) navigator.getBattery().then(b => {
   const f = () => { const low = !b.charging && b.level <= .2; if (low && !weak) { weak = true; prop('🪫', 15000); say(`Zaryad ${Math.round(b.level * 100)}% qoldi. Kuchim tugayapti…`, { m: 'weak', ms: 10000 }); } if (!low && weak) { weak = false; prop('⚡'); fx('⚡'); say('Kuchim qaytdi!', { m: 'happy' }); } };
   b.onlevelchange = b.onchargingchange = f; f();
 });
-api.state().then(s => { st = s; look(); last.w0 = 1; fx('✨', 6); say(`Salom, men ${st.name}! Ustimga bossangiz, gaplashamiz.`, { m: 'happy', ms: 9000 }); });
+api.templates().then(t => Talk.load(t)); api.state().then(s => { st = s; look(); last.w0 = 1; fx('✨', 6); say(`Salom, men ${st.name}! Ustimga bossangiz, gaplashamiz.`, { m: 'happy', ms: 9000 }); });

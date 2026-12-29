@@ -10,7 +10,7 @@ app.on('second-instance', (e, argv) => { if (!win) return; if (argv.includes('--
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion'); // ustida boshqa shaffof oyna bo'lsa ham uy chizilaversin
 app.commandLine.appendSwitch('enable-unsafe-swiftshader'); // videokarta 3D ni eplamasa, protsessorda chizadi
-app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.commandLine.appendSwitch('ignore-gpu-blocklist'); app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 // Nosozlik daftari: faqat ish stolidagi Yordamchi papkasida, internetga chiqmaydi
 const note = (...a) => { try { const d = path.join(app.getPath('desktop'), 'Yordamchi'); if (fs.existsSync(d)) { const f = path.join(d, 'holat.txt'); if (fs.existsSync(f) && fs.statSync(f).size > 2e5) fs.unlinkSync(f); fs.appendFileSync(f, new Date().toLocaleTimeString() + ' ' + a.join(' ') + '\n'); } } catch { } };
 app.on('child-process-gone', (e, d) => note('jarayon', JSON.stringify(d)));
@@ -46,16 +46,18 @@ const open = u => { if (/^https:\/\//.test(u)) shell.openExternal(u); };
 const place = (x, y) => { if (Number.isFinite(x) && Number.isFinite(y)) win.setBounds({ x: Math.round(x), y: Math.round(y), width: W, height: H }); };
 const geo = () => { const b = win.getBounds(), c = drag || !win.isVisible() ? screen.getCursorScreenPoint() : { x: b.x + W / 2, y: b.y + H / 2 }; return { x: b.x, y: b.y, area: screen.getDisplayNearestPoint({ x: Math.round(c.x), y: Math.round(c.y) }).workArea }; };
 
-const publicState = () => ({ name: data.name, char: data.char, city: data.city, hasKey: !!(data.key || data.ckey), hasVoice: !!data.key, walk: data.walk, watch: data.watch, image: data.image || null, best: data.best || 0 });
+const publicState = () => ({ name: data.name, char: data.char, city: data.city, hasKey: !!(data.key || data.ckey), hasVoice: !!data.key, wake: data.wake !== false, voice: data.voice !== false, walk: data.walk, watch: data.watch, image: data.image || null, best: data.best || 0 });
 
 function menu() {
-  const t = (label, k) => ({ label, type: 'checkbox', checked: !!data[k], click: () => { data[k] = !data[k]; save(); if (k === 'watch') watch(); send('state', publicState()); menu(); } });
+  const t = (label, k) => ({ label, type: 'checkbox', checked: !!data[k], click: () => { data[k] = !data[k]; save(); if (k === 'watch') watch(); if (k === 'noShot') win.setContentProtection(!!data.noShot); send('state', publicState()); menu(); } });
   const m = Menu.buildFromTemplate([
     { label: 'Uyini ochish', click: () => openHouse() },
     { label: 'Gaplashish', click: () => { win.showInactive(); send('open'); } },
     { label: `Ovoz bilan gapirish${HOTKEY ? ' (' + HOTKEY.replace('Control', 'Ctrl').replace('Space', 'Probel') + ')' : ''}`, click: () => { win.showInactive(); send('voice'); } },
     { label: 'Sozlamalar', click: () => { win.showInactive(); send('settings'); } },
     { type: 'separator' },
+    { label: 'Ismini o\'rgatish (ovozingizni taniydi)', click: () => { win.showInactive(); send('enroll'); } },
+    t('Ismini aytsam eshitsin', 'wake'), t('Ovoz chiqarib gapirsin', 'voice'), t('Skrinshotda ko\'rinmasin', 'noShot'),
     t('Ekranda yursin', 'walk'), t('Nima qilayotganimga qarab gapirsin', 'watch'),
     { label: 'Kompyuter yonganda o\'zi chiqsin', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: i => app.setLoginItemSettings({ openAtLogin: i.checked }) },
     { type: 'separator' },
@@ -132,7 +134,7 @@ async function netUpdate() {
 }
 app.whenReady().then(() => {
   file = path.join(app.getPath('userData'), 'data.json');
-  data = { name: 'Soya', char: 'ninja', city: 'Qo\'qon', walk: true, watch: true, reminders: [], history: [], facts: [], ...load() };
+  data = { name: 'Soya', char: 'ninja', city: 'Qo\'qon', walk: true, watch: true, wake: true, voice: true, noShot: true, reminders: [], history: [], facts: [], ...load() };
   if (data.name === 'Barsbek' && data.char === 'ninja') data.name = 'Soya';
   // Birinchi ishga tushishda avtomatik yonishni yoqadi; menyudan o'chirsa, qayta yoqilmaydi
   if (process.platform === 'win32' && !data.autoSet) { app.setLoginItemSettings({ openAtLogin: true }); data.autoSet = true; save(); }
@@ -143,7 +145,7 @@ app.whenReady().then(() => {
     skipTaskbar: true, alwaysOnTop: true, hasShadow: false, show: false, icon: path.join(__dirname, 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
   });
-  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setAlwaysOnTop(true, 'screen-saver'); win.setContentProtection(!!data.noShot); // skrinshot va ekran yozuviga tushmaydi
   win.setIgnoreMouseEvents(true, { forward: true });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', e => e.preventDefault());
@@ -169,12 +171,14 @@ ipcMain.handle('parse', (e, t) => parseAll(String(t).slice(0, 600)));
 ipcMain.handle('state', publicState);
 ipcMain.handle('set', (e, s) => {
   for (const k of ['name', 'city']) if (typeof s[k] === 'string' && s[k].trim()) data[k] = s[k].trim().slice(0, 40);
+  if (typeof s.wake === 'boolean') data.wake = s.wake; for (const k of ['wpos', 'wneg']) if (Array.isArray(s[k]) && s[k].length <= 30 && s[k].every(x => typeof x === 'string' && x.length < 2000)) data[k] = s[k];
   if (typeof s.best === 'number') data.best = s.best;
   if (typeof s.key === 'string' && s.key.trim()) { if (!safeStorage.isEncryptionAvailable()) throw new Error('shifrlash yo\'q'); data[s.key.trim().startsWith('sk-ant-') ? 'ckey' : 'key'] = safeStorage.encryptString(s.key.trim()).toString('base64'); }
   if (s.removeKey) { delete data.key; delete data.ckey; }
   save(); return publicState();
 });
 ipcMain.on('pos', (e, x, y) => { if (!drag) place(x, y); });
+ipcMain.handle('templates', () => ({ wpos: data.wpos || [], wneg: data.wneg || [] }));
 ipcMain.handle('geo', geo);
 ipcMain.on('mouse', (e, on) => win.setIgnoreMouseEvents(!on, { forward: true }));
 ipcMain.on('callOut', () => { if (house) house.close(); });
@@ -205,6 +209,8 @@ ipcMain.handle('do', async (e, type, a) => {
       case 'keypage': open('https://aistudio.google.com/apikey'); return {};
       case 'remind': data.reminders.push({ at: +a.at, text: String(a.text).slice(0, 200) }); save(); return {};
       case 'reminders': return { list: [...data.reminders].sort((x, y) => x.at - y.at) };
+      case 'wakebin': return { b: fs.readFileSync(path.join(__dirname, 'wake.bin')).toString('base64') };
+      case 'tts': return { b: await svc.tts(a.text) };
       case 'hear': return { text: await svc.gemini([{ text: 'Audiodagi o\'zbekcha gapni lotin yozuvida aynan yozib ber. Faqat matn. Gap bo\'lmasa: -' }, { inline_data: { mime_type: 'audio/wav', data: a.wav } }]) };
     }
   } catch (err) {
