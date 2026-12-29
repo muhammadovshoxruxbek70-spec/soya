@@ -79,6 +79,7 @@ function menu() {
   const t = (label, k) => ({ label, type: 'checkbox', checked: !!data[k], click: () => { data[k] = !data[k]; save(); if (k === 'watch') watch(); if (k === 'noShot') win.setContentProtection(!!data.noShot); send('state', publicState()); menu(); } });
   const m = Menu.buildFromTemplate([
     { label: 'Uyini ochish', click: () => openHouse() },
+    t('Ekranda yursin', 'walk'),
     { label: 'Gaplashish', click: () => { win.showInactive(); send('open'); } },
     { label: `Ovoz bilan gapirish${HOTKEY ? ' (' + HOTKEY.replace('Control', 'Ctrl').replace('Space', 'Probel') + ')' : ''}`, click: () => { win.showInactive(); send('voice'); } },
     { label: 'Signal sozlamalari', click: () => { win.showInactive(); send('sigset'); } },
@@ -87,7 +88,7 @@ function menu() {
     { type: 'separator' },
     { label: 'Ismini o\'rgatish (ovozingizni taniydi)', click: () => { win.showInactive(); send('enroll'); } },
     t('Ismini aytsam eshitsin', 'wake'), t('Suhbat davom etsin (ismini qayta aytmasdan)', 'cont'), t('Ovoz chiqarib gapirsin', 'voice'), t('Skrinshotda ko\'rinmasin', 'noShot'),
-    t('Ekranda yursin', 'walk'), t('Nima qilayotganimga qarab gapirsin', 'watch'),
+    t('Nima qilayotganimga qarab gapirsin', 'watch'),
     { label: 'Kompyuter yonganda o\'zi chiqsin', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: i => app.setLoginItemSettings({ openAtLogin: i.checked }) },
     { type: 'separator' },
     { label: 'Qiyofasi', submenu: CHARS.map(c => ({ label: `${c.name} (${c.about})`, type: 'radio', checked: !data.image && data.char === c.id, click: () => { if (CHARS.some(x => x.name === data.name)) data.name = c.name; data.char = c.id; delete data.image; save(); send('state', publicState()); if (house) house.reload(); menu(); } })) },
@@ -201,7 +202,7 @@ ipcMain.handle('parse', (e, t) => parseAll(String(t).slice(0, 600)));
 ipcMain.handle('state', publicState);
 ipcMain.handle('set', (e, s) => {
   for (const k of ['name', 'city']) if (typeof s[k] === 'string' && s[k].trim()) data[k] = s[k].trim().slice(0, 40);
-  if (typeof s.wake === 'boolean') data.wake = s.wake; for (const k of ['wpos', 'wneg']) if (Array.isArray(s[k]) && s[k].length <= 30 && s[k].every(x => typeof x === 'string' && x.length < 2000)) data[k] = s[k];
+  if (typeof s.wake === 'boolean') data.wake = s.wake; if (typeof s.walk === 'boolean') { data.walk = s.walk; setTimeout(menu, 0); } for (const k of ['wpos', 'wneg']) if (Array.isArray(s[k]) && s[k].length <= 30 && s[k].every(x => typeof x === 'string' && x.length < 2000)) data[k] = s[k];
   if (typeof s.wth === 'number' && s.wth > .4 && s.wth < .7) data.wth = s.wth;
   if (typeof s.best === 'number') data.best = s.best;
   if (typeof s.key === 'string' && s.key.trim()) { if (!safeStorage.isEncryptionAvailable()) throw new Error('shifrlash yo\'q'); data[s.key.trim().startsWith('sk-ant-') ? 'ckey' : 'key'] = safeStorage.encryptString(s.key.trim()).toString('base64'); }

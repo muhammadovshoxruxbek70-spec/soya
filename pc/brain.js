@@ -61,6 +61,11 @@ function parse(raw, now) {
   if (!t) return { type: 'empty' };
   if (/^(salom|assalom|hayrli|xayrli)/.test(t) && t.length < 30) return { type: 'hello' };
   if (/^(rahmat|raxmat)/.test(t)) return { type: 'thanks' };
+  // Ekranda yurishini to'xtatish / yoqish
+  if (t.length < 60 && !/nega|nimaga|qachon|qanday/.test(t)) {
+    if (/\byurma(?!y)|yurish\S*\s*(ni\s*)?(o'chir|to'xtat|bas)|joyingda\s*(tur|qol)|bir joyda tur|qimirlama(?!y)|yurmay tur/.test(t)) return { type: 'walk', on: false };
+    if (/^(soya[,\s]+)?(ekranda\s+)?(bemalol\s+)?(yur|yuraver|yurgin|yuraqol)$|yurish\S*\s*(ni\s*)?yoq|ekranda\s+(bemalol\s+)?(yur|yuraver|yurgin|aylanib yur)$/.test(t)) return { type: 'walk', on: true };
+  }
   if (require('./kanal').isAsk(t)) return { type: 'channels', q: t };
   if (/eslat/.test(t)) {
     if (/(ro'yxat|qanday|bormi)/.test(t)) return { type: 'reminders' };
@@ -149,6 +154,7 @@ function clean(a, now = Date.now()) {
       return at > now && S(a.text) ? { type: 'remind', at, text: S(a.text) } : null;
     }
     case 'trick': return TRICK.some(x => x[0] === a.q) ? { type: 'trick', q: a.q } : null;
+    case 'walk': return typeof a.on === 'boolean' ? { type: 'walk', on: a.on } : null;
     case 'market': return { type: 'signal', k: 'tahlil' };
     case 'gold': return { type: 'trade', d: { k: 'gold' }, q: '' };
     case 'channels': return { type: 'channels', q: S(a.q) };

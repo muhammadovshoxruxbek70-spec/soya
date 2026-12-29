@@ -52,3 +52,4 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2.5px solid #1f
 
 #sgMsg:empty{display:none}#sgMsg{font-size:13px;margin:6px 0;color:#26324a}#sgMsg.bad{color:#b3261e}#sgMsg.ok{color:#0f6a63}.qoy{flex:none}
 #text.uzun{font-size:13.5px;line-height:1.38}
+#yur{border-color:#0f6a63;color:#0f6a63;font-weight:600}
