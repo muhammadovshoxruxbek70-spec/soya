@@ -22,7 +22,9 @@ class Wake {
   }
   vec() { if (this.last.length < 3) return null; const v = new Float32Array(288); this.last.forEach((a, i) => { for (let k = 0; k < 96; k++) v[i * 96 + k] = a[k] / Math.sqrt(3); }); return v; }
   static dot(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
-  static score(v, pos, neg) { if (!v || pos.length < 3) return 0; const s = pos.map(p => Wake.dot(v, p)).sort((a, b) => b - a), r = (s[0] + s[1] + s[2]) / 3; return neg.some(q => Wake.dot(v, q) > r + .08) ? 0 : r; }
+  /** Ism alohida aytilganini tekshiradi: oldidan va keyin jimlik bo'lsa va qisqa bo'lsa */
+  static gate(th) { let quiet = 9, burst = 0, age = 0, best = 0; return { get best() { return best; }, step(loud, s) { if (loud) { if (quiet >= 3) { burst = 0; best = 0; } quiet = 0; } else quiet++; burst++; if (s > th && burst <= 17 && s > best) { best = s; if (!age) age = 1; } if (best > 0) { if (quiet >= 3 && burst - quiet >= 2 && burst - quiet <= 14) { best = age = 0; return true; } if (++age > 13) { best = age = 0; burst = 99; } } else age = 0; return false; } }; }
+  static score(v, pos, neg) { if (!v || pos.length < 3) return 0; const s = pos.map(p => Wake.dot(v, p)).sort((a, b) => b - a), r = (s[0] + s[1] + s[2]) / 3; return neg.some(q => Wake.dot(v, q) > r + .05) ? 0 : r; }
   sample(x) {
     const H = 160, n = x.length / H | 0, e = []; for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < H; k++) s += x[i * H + k] ** 2; e.push(Math.sqrt(s / H)); } const z = [...e].sort((a, b) => a - b), lo = z[n / 5 | 0], hi = z[n - 1 - (n / 50 | 0)]; if (hi < 250 || hi < lo * 4) return null;
     const th = Math.max(lo * 2.5, hi * .12); let pk = e.indexOf(Math.max(...e)), a = pk, b = pk, gap = 0; for (let i = pk; i >= 0 && gap < 14; i--) if (e[i] > th) { a = i; gap = 0; } else gap++; gap = 0; for (let i = pk; i < n && gap < 14; i++) if (e[i] > th) { b = i; gap = 0; } else gap++; if (b - a < 15 || b - a > 110) return null;

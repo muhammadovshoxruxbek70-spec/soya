@@ -46,7 +46,7 @@ const open = u => { if (/^https:\/\//.test(u)) shell.openExternal(u); };
 const place = (x, y) => { if (Number.isFinite(x) && Number.isFinite(y)) win.setBounds({ x: Math.round(x), y: Math.round(y), width: W, height: H }); };
 const geo = () => { const b = win.getBounds(), c = drag || !win.isVisible() ? screen.getCursorScreenPoint() : { x: b.x + W / 2, y: b.y + H / 2 }; return { x: b.x, y: b.y, area: screen.getDisplayNearestPoint({ x: Math.round(c.x), y: Math.round(c.y) }).workArea }; };
 
-const publicState = () => ({ name: data.name, char: data.char, city: data.city, hasKey: !!(data.key || data.ckey), hasVoice: !!data.key, wake: data.wake !== false, voice: data.voice !== false, walk: data.walk, watch: data.watch, image: data.image || null, best: data.best || 0 });
+const publicState = () => ({ name: data.name, char: data.char, city: data.city, hasKey: !!(data.key || data.ckey), hasVoice: !!data.key, wake: data.wake !== false, wth: data.wth || .53, cont: !!data.cont, voice: data.voice !== false, walk: data.walk, watch: data.watch, image: data.image || null, best: data.best || 0 });
 
 function menu() {
   const t = (label, k) => ({ label, type: 'checkbox', checked: !!data[k], click: () => { data[k] = !data[k]; save(); if (k === 'watch') watch(); if (k === 'noShot') win.setContentProtection(!!data.noShot); send('state', publicState()); menu(); } });
@@ -57,7 +57,7 @@ function menu() {
     { label: 'Sozlamalar', click: () => { win.showInactive(); send('settings'); } },
     { type: 'separator' },
     { label: 'Ismini o\'rgatish (ovozingizni taniydi)', click: () => { win.showInactive(); send('enroll'); } },
-    t('Ismini aytsam eshitsin', 'wake'), t('Ovoz chiqarib gapirsin', 'voice'), t('Skrinshotda ko\'rinmasin', 'noShot'),
+    t('Ismini aytsam eshitsin', 'wake'), t('Javobdan keyin yana tinglasin', 'cont'), t('Ovoz chiqarib gapirsin', 'voice'), t('Skrinshotda ko\'rinmasin', 'noShot'),
     t('Ekranda yursin', 'walk'), t('Nima qilayotganimga qarab gapirsin', 'watch'),
     { label: 'Kompyuter yonganda o\'zi chiqsin', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: i => app.setLoginItemSettings({ openAtLogin: i.checked }) },
     { type: 'separator' },
@@ -172,6 +172,7 @@ ipcMain.handle('state', publicState);
 ipcMain.handle('set', (e, s) => {
   for (const k of ['name', 'city']) if (typeof s[k] === 'string' && s[k].trim()) data[k] = s[k].trim().slice(0, 40);
   if (typeof s.wake === 'boolean') data.wake = s.wake; for (const k of ['wpos', 'wneg']) if (Array.isArray(s[k]) && s[k].length <= 30 && s[k].every(x => typeof x === 'string' && x.length < 2000)) data[k] = s[k];
+  if (typeof s.wth === 'number' && s.wth > .4 && s.wth < .7) data.wth = s.wth;
   if (typeof s.best === 'number') data.best = s.best;
   if (typeof s.key === 'string' && s.key.trim()) { if (!safeStorage.isEncryptionAvailable()) throw new Error('shifrlash yo\'q'); data[s.key.trim().startsWith('sk-ant-') ? 'ckey' : 'key'] = safeStorage.encryptString(s.key.trim()).toString('base64'); }
   if (s.removeKey) { delete data.key; delete data.ckey; }

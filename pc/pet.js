@@ -63,7 +63,7 @@ async function exec(p) {
     case 'reminders': r = await api.do('reminders'); return say(r.list.length ? r.list.map(x => `${when(x.at)} — ${x.text}`).join('\n') : "Hozircha eslatma yo'q.");
     case 'ask':
       if (!(r = await ask('ask', p))) return;
-      if (r.actions) { prop('💡'); fx('✨', 4); return r.actions.length ? many(r.actions.map(a => ({ ...a, ai: 1 })), r.text) : say(r.text || "Tushunolmadim, boshqacha aytib ko'ring.", { ms: 30000 }); }
+      if (r.actions) { if (r.text || r.actions.length) { prop('💡'); fx('✨', 4); } return r.actions.length ? many(r.actions.map(a => ({ ...a, ai: 1 })), r.text) : !r.text && Talk.active ? Talk.quiet() : say(r.text || "Tushunolmadim, boshqacha aytib ko'ring.", { ms: 30000 }); }
       if (r.none) return say("Bunga aniq javob topolmadim.", { ms: 15000, btns: [['Googledan qidirish', () => api.do('google', p)]] });
       prop('💡'); fx('✨', 4); return say(r.text, { ms: 30000 });
   }
