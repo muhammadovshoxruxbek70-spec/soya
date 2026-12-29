@@ -36,11 +36,13 @@ const zz = ms => new Promise(r => setTimeout(r, ms));
 const LOCAL = l => l.every(x => !['ask', 'empty', 'open', 'hello', 'thanks', 'joke', 'riddle', 'help'].includes(x.type));
 // Ovozli savol: tayyor javob kelgan bo'lsa, o'shani aytadi
 window.voiceReply = async (text, r) => { const l = await api.parse(text); if (!r || LOCAL(l) || game) return run(text); return aiReply(r); };
-function aiReply(r) { if (r.text || r.actions.length) prop('💡'); if (r.actions.length) return many(r.actions.map(a => ({ ...a, ai: 1 })), r.text); if (!r.text && Talk.active) return Talk.quiet(); say(r.text || "Tushunolmadim, boshqacha aytib ko'ring.", { ms: 30000 }); mood(r.text ? r.mood : 'shrug'); }
+function aiReply(r) { if (r.text || r.actions.length) prop('💡'); if (r.actions.length) return many(r.actions.map(a => ({ ...a, ai: 1 })), r.text); if (!r.text && Talk.active) { Talk.skipped = true; return hush(); } say(r.text || "Tushunolmadim, boshqacha aytib ko'ring.", { ms: 30000 }); mood(r.text ? r.mood : 'shrug'); }
 let moodT = 0;
 function mood(m) { if (!m) return; const d = (Body.TR[m] || 1.9) * 1000; act(m, d); moodT = Date.now() + d; }
 async function many(list, first) { if (first) { say(first); if (list.length) await zz(Math.min(2200, 500 + first.length * 22)); } for (let i = 0; i < list.length; i++) { await exec(list[i]); if (i < list.length - 1) await zz(1600); } }
+let lastCmd = '';
 async function exec(p) {
+  lastCmd = p.type;
   let r;
   switch (p.type) {
     case 'empty': return;

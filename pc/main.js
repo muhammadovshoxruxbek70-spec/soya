@@ -79,7 +79,7 @@ function menu() {
     { label: 'Sozlamalar', click: () => { win.showInactive(); send('settings'); } },
     { type: 'separator' },
     { label: 'Ismini o\'rgatish (ovozingizni taniydi)', click: () => { win.showInactive(); send('enroll'); } },
-    t('Ismini aytsam eshitsin', 'wake'), t('Javobdan keyin yana tinglasin', 'cont'), t('Ovoz chiqarib gapirsin', 'voice'), t('Skrinshotda ko\'rinmasin', 'noShot'),
+    t('Ismini aytsam eshitsin', 'wake'), t('Suhbat davom etsin (ismini qayta aytmasdan)', 'cont'), t('Ovoz chiqarib gapirsin', 'voice'), t('Skrinshotda ko\'rinmasin', 'noShot'),
     t('Ekranda yursin', 'walk'), t('Nima qilayotganimga qarab gapirsin', 'watch'),
     { label: 'Kompyuter yonganda o\'zi chiqsin', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: i => app.setLoginItemSettings({ openAtLogin: i.checked }) },
     { type: 'separator' },
@@ -156,7 +156,7 @@ async function netUpdate() {
 }
 app.whenReady().then(() => {
   file = path.join(app.getPath('userData'), 'data.json');
-  data = { name: 'Soya', char: 'ninja', city: 'Qo\'qon', walk: true, watch: true, wake: true, voice: true, noShot: true, reminders: [], history: [], facts: [], ...load() };
+  data = { name: 'Soya', char: 'ninja', city: 'Qo\'qon', walk: true, watch: true, wake: true, cont: true, voice: true, noShot: true, reminders: [], history: [], facts: [], ...load() };
   if (data.name === 'Barsbek' && data.char === 'ninja') data.name = 'Soya';
   // Birinchi ishga tushishda avtomatik yonishni yoqadi; menyudan o'chirsa, qayta yoqilmaydi
   if (process.platform === 'win32' && !data.autoSet) { app.setLoginItemSettings({ openAtLogin: true }); data.autoSet = true; save(); }
@@ -244,7 +244,7 @@ ipcMain.handle('do', async (e, type, a) => {
       case 'wakebin': return { b: fs.readFileSync(path.join(__dirname, 'wake.bin')).toString('base64') };
       case 'tts': return { b: await svc.tts(a.text) };
       // Ovoz bir marta yuboriladi: bitta so'rovda ham eshitadi, ham javob beradi
-      case 'voice': { if (data.ckey) return { heard: (await svc.gemini([{ text: 'Audiodagi o\'zbekcha gapni lotin yozuvida aynan yozib ber. Faqat matn. Gap bo\'lmasa: -' }, { inline_data: { mime_type: 'audio/wav', data: a.wav } }])).trim() }; const t0 = Date.now(), r = await svc.chat('', { extra: sgExtra('bozor'), history: data.history, facts: data.facts, reminders: data.reminders, name: data.name }, a.wav); note('javob', Date.now() - t0 + ' ms'); if (r.heard && r.heard !== '-') { data.history.push({ r: 'user', t: r.heard }, { r: 'model', t: JSON.stringify({ reply: r.text, actions: r.actions }) }); data.history = data.history.slice(-16); save(); } return { heard: r.heard, r }; }
+      case 'voice': { if (data.ckey) return { heard: (await svc.gemini([{ text: 'Audiodagi o\'zbekcha gapni lotin yozuvida aynan yozib ber. Faqat matn. Gap bo\'lmasa: -' }, { inline_data: { mime_type: 'audio/wav', data: a.wav } }])).trim() }; const t0 = Date.now(), r = await svc.chat('', { next: a.next, extra: sgExtra('bozor'), history: data.history, facts: data.facts, reminders: data.reminders, name: data.name }, a.wav); note('javob', Date.now() - t0 + ' ms'); if (r.heard && r.heard !== '-') { data.history.push({ r: 'user', t: r.heard }, { r: 'model', t: JSON.stringify({ reply: r.text, actions: r.actions }) }); data.history = data.history.slice(-16); save(); } return { heard: r.heard, r }; }
       case 'hear': return { text: await svc.gemini([{ text: 'Audiodagi o\'zbekcha gapni lotin yozuvida aynan yozib ber. Faqat matn. Gap bo\'lmasa: -' }, { inline_data: { mime_type: 'audio/wav', data: a.wav } }]) };
     }
   } catch (err) {
