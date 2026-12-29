@@ -1,6 +1,6 @@
 {
- "code": 7,
- "name": "3.2",
- "sha256": "0d46e8155dab7c6a7fc76bc87cc5367e26a1a7c943a5e686a6e0c246952a2ab7",
- "note": "Kanallaringiz hisobotini aytadi"
+ "code": 8,
+ "name": "3.3",
+ "sha256": "8c7d4ffd3eff60014d742250bd95fc1694185db53241effd597122835053624f",
+ "note": "AI band bo'lsa, boshqa serverdan so'raydi"
 }

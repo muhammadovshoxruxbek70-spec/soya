@@ -37,16 +37,20 @@ module.exports = ({ getJson, getText, postJson, settings }) => {
     return page;
   };
   // Miya: Claude kaliti bo'lsa Claude, bo'lmasa Gemini
-  const claude = async (sys, msgs) => {
-    const r = await postJson('https://api.anthropic.com/v1/messages', { model: 'claude-haiku-5-5', max_tokens: 1200, ...(sys ? { system: sys } : {}), messages: msgs }, { 'x-api-key': settings().ckey, 'anthropic-version': '2023-06-01' });
-    const out = (r.content || []).filter(p => p.type === 'text').map(p => p.text).join('').trim(); if (!out) throw new Error('bo\'sh javob'); return out;
+  // Server band bo'lsa (503, 429) yoki aloqa uzilsa, keyingi modelga o'tib, qayta urinadi
+  const MODELS = ['gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']; let good = 0, goodAt = 0;
+  const retry = async (list, go) => {
+    const t0 = Date.now(), dead = {}; let last; for (let r = 0; r < 3; r++) { for (const m of list) { if (dead[m]) continue; if (last && Date.now() - t0 > 40000) throw last; try { return await go(m); } catch (e) { const c = +(/HTTP (\d+)/.exec(e.message) || [])[1] || 0; if ([400, 401, 403].includes(c)) throw e; if (c === 404) dead[m] = 1; if (!last || c !== 404) last = e; } } if (r < 2) await new Promise(k => setTimeout(k, 700 << r)); } throw last;
   };
+  const viaClaude = (sys, msgs) => retry(['claude-haiku-5-5'], async m => {
+    const r = await postJson('https://api.anthropic.com/v1/messages', { model: m, max_tokens: 1200, ...(sys ? { system: sys } : {}), messages: msgs }, { 'x-api-key': settings().ckey, 'anthropic-version': '2023-06-01' }, 20000);
+    const out = (r.content || []).filter(p => p.type === 'text').map(p => p.text).join('').trim(); if (!out) throw new Error('bo\'sh javob'); return out;
+  });
+  // Claude javob bermasa va Gemini kaliti ham bo'lsa, Gemini javob beradi
+  const claude = async (sys, msgs) => { try { return await viaClaude(sys, msgs); } catch (e) { if (!settings().key) throw e; return call({ ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}), contents: msgs.map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] })) }); } };
   const call = async body => {
-    const go = m => postJson(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, body, { 'x-goog-api-key': settings().key });
-    let r; try { r = await go('gemini-flash-latest'); } catch (e) { if (!/HTTP 404/.test(e.message)) throw e; r = await go('gemini-3.8-flash'); }
-    const out = (r.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim();
-    if (!out) throw new Error('bo\'sh javob');
-    return out;
+    if (Date.now() - goodAt > 6e5) good = 0;
+    return retry([...MODELS.slice(good), ...MODELS.slice(0, good)], async m => { const r = await postJson(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, body, { 'x-goog-api-key': settings().key }, 20000); const out = (r.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim(); if (!out) throw new Error('bo\'sh javob'); good = MODELS.indexOf(m); goodAt = Date.now(); return out; });
   };
   S.gemini = async parts => (await call({ contents: [{ parts }] })).replace(/\*\*/g, '');
   // Yosh, jarangdor bola ovozi
@@ -55,7 +59,7 @@ module.exports = ({ getJson, getText, postJson, settings }) => {
     if (!settings().key || Date.now() < ttsOff) return '';
     const go = m => postJson('https://generativelanguage.googleapis.com/v1beta/interactions', { model: m, store: false, input: [{ type: 'user_input', content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style: 'a cheerful young boy speaking Uzbek, sweet, bright, ringing and lively voice, natural conversation' }] }] }], response_format: { type: 'audio' }, generation_config: { speech_config: [{ voice: 'Puck' }] } }, { 'x-goog-api-key': settings().key });
     const find = o => { if (!o || typeof o !== 'object') return ''; if (typeof o.data === 'string' && o.data.length > 1000) return o.data; for (const v of Object.values(o)) { const d = find(v); if (d) return d; } return ''; };
-    let r; try { r = await go('gemini-3.8-flash-lite-tts'); } catch { try { r = await go('gemini-3.8-flash-tts'); } catch (e) { ttsOff = Date.now() + 3e5; throw e; } } const d = find(r); if (!d) return ''; const b = Buffer.from(d, 'base64'); if (b.toString('latin1', 0, 4) === 'RIFF') return d;
+    let r; try { r = await go('gemini-3.8-flash-lite-tts'); } catch { try { r = await go('gemini-3.8-flash-tts'); } catch (e) { ttsOff = Date.now() + (/HTTP 4/.test(e.message) ? 3e5 : 2e4); throw e; } } const d = find(r); if (!d) return ''; const b = Buffer.from(d, 'base64'); if (b.toString('latin1', 0, 4) === 'RIFF') return d;
     const h = Buffer.alloc(44); h.write('RIFF', 0); h.writeUInt32LE(36 + b.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(24000, 24); h.writeUInt32LE(48000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(b.length, 40); return Buffer.concat([h, b]).toString('base64');
   };
   // Erkin suhbat: javob va bajariladigan ishlar ro'yxati

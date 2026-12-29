@@ -25,8 +25,8 @@ $('panel').onsubmit = e => { e.preventDefault(); const v = $('in').value; $('in'
 addEventListener('keydown', e => { if (e.key === 'Escape') { closePanel(); hush(); game = null; } });
 function fill(v) { openPanel(false); $('in').value = v; }
 
-const ERR = { net: "Internetga ulana olmadim. Birozdan keyin yana urinib ko'ring.", key: 'AI kaliti ishlamadi. Sozlamalardan tekshiring.', limit: "AI limiti tugabdi, birozdan keyin urinib ko'ring.", host: "Internet bor, lekin kerakli sayt ochilmadi. Birozdan keyin yana urinib ko'ring.", svc: "Xizmat hozir javob bermadi. Birozdan keyin yana urinib ko'ring." };
-async function ask(t, a) { say("O'ylayapman…", { m: 'think', keep: true }); busyUntil = Date.now() + 26000; prop('💭', 26000); const r = await api.do(t, a); prop(''); if (r && r.error) { say(ERR[r.error] + (r.code ? ` (${r.code})` : '')); return null; } return r; }
+const ERR = { busy: "AI serveri hozir juda band, bir necha joydan so'rab ko'rdim. Bir daqiqadan keyin yana so'rang.", net: "Internetga ulana olmadim. Birozdan keyin yana urinib ko'ring.", key: 'AI kaliti ishlamadi. Sozlamalardan tekshiring.', limit: "Bugungi bepul AI limiti tugabdi. Birozdan keyin yana so'rang.", host: "Internet bor, lekin kerakli sayt ochilmadi. Birozdan keyin yana urinib ko'ring.", svc: "Xizmat hozir javob bermadi. Birozdan keyin yana urinib ko'ring." };
+async function ask(t, a) { say("O'ylayapman…", { m: 'think', keep: true }); busyUntil = Date.now() + 60000; prop('💭', 60000); const r = await api.do(t, a); prop(''); if (r && r.error) { say(ERR[r.error] + (r.code && r.error === 'svc' ? ` (${r.code})` : '')); return null; } return r; }
 
 async function run(raw) {
   if (game && /^\s*\d+\s*$/.test(raw)) return guess(+raw);

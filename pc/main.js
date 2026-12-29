@@ -27,7 +27,7 @@ const http = async (url, o = {}, again = true) => {
 };
 const svc = require('./services')({
   getJson: async (u, ms) => (await http(u, ms ? { ms } : {}, !ms)).json(), getText: async u => (await http(u)).text(),
-  postJson: async (u, b, h) => (await http(u, { method: 'POST', headers: { 'content-type': 'application/json', ...h }, body: JSON.stringify(b) })).json(),
+  postJson: async (u, b, h, ms) => (await http(u, { ms, method: 'POST', headers: { 'content-type': 'application/json', ...h }, body: JSON.stringify(b) }, !ms)).json(),
   settings: () => ({ city: data.city, key: key(), ckey: dec('ckey'), ykey: dec('ykey') }),
 });
 // Ish stoli va Pusk menyusidagi nomlar bo'yicha ochadi, topilmasa mashhur saytni ochadi
@@ -202,7 +202,7 @@ ipcMain.handle('do', async (e, type, a) => {
       case 'translate': return { text: await svc.translate(a.text, a.to) };
       case 'ask': {
         if (!data.key && !data.ckey) return await svc.ask(a.q);
-        const r = await svc.chat(a.q, { history: data.history, facts: data.facts, reminders: data.reminders, name: data.name });
+        let r; try { r = await svc.chat(a.q, { history: data.history, facts: data.facts, reminders: data.reminders, name: data.name }); } catch (e) { note('xato ask', e.message); if (!/HTTP (400|401|403)/.test(e.message) && /\b(nima|kim|haqida|degani|qayerda|qachon)\b/i.test(a.q)) { const w = await svc.ask(a.q).catch(() => null); if (w && w.text) return { text: 'AI hozir band ekan, Vikipediyada shunday yozilgan: ' + w.text }; } throw e; }
         data.history.push({ r: 'user', t: a.q }, { r: 'model', t: JSON.stringify({ reply: r.text, actions: r.actions }) }); data.history = data.history.slice(-24); save();
         return r;
       }
@@ -222,6 +222,6 @@ ipcMain.handle('do', async (e, type, a) => {
     }
   } catch (err) {
     note('xato', type, err.message); const x = err.message, h = +(/HTTP (\d+)/.exec(x) || [])[1] || 0, ai = /googleapis|anthropic/.test(x);
-    return { error: /ULANISH/.test(x) ? (net.isOnline() ? 'host' : 'net') : ai && [400, 401, 403].includes(h) ? 'key' : ai && h === 429 ? 'limit' : 'svc', code: h };
+    return { error: /ULANISH/.test(x) ? (net.isOnline() ? 'host' : 'net') : ai && [400, 401, 403].includes(h) ? 'key' : ai && h === 429 ? 'limit' : ai && h >= 500 ? 'busy' : 'svc', code: h };
   }
 });
