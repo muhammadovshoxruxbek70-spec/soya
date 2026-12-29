@@ -4,6 +4,7 @@ const enc = encodeURIComponent;
 const fmt = n => { const [a, b] = String(Math.round(n * 100) / 100).split('.'); return a.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (b ? ',' + b : ''); };
 const WMO = c => c === 0 ? ['☀️', 'ochiq'] : c <= 2 ? ['🌤️', 'biroz bulutli'] : c === 3 ? ['☁️', 'bulutli'] : c <= 48 ? ['🌫️', 'tuman'] : c <= 67 || (c >= 80 && c <= 82) ? ['🌧️', 'yomg\'ir'] : c <= 77 || c === 85 || c === 86 ? ['❄️', 'qor'] : ['⛈️', 'momaqaldiroq'];
 
+const K = require('./kanal');
 module.exports = ({ getJson, getText, postJson, settings }) => {
   const S = {};
   let rates = null, ratesAt = 0, src = '';
@@ -65,8 +66,8 @@ Hozir: ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHour
 Foydalanuvchi haqida eslab qolganlaring: ${facts.length ? facts.join('; ') : "hozircha yo'q"}.
 Eslatmalari: ${reminders.length ? reminders.map(x => new Date(x.at).toLocaleString('ru-RU') + ' ' + x.text).join('; ') : "yo'q"}.
 Faqat JSON qaytar: {"reply":"javob","actions":[...]}. actions — hozir bajariladigan ishlar, tartib bilan, kerak bo'lmasa bo'sh. Mumkin bo'lganlari:
-{"type":"song","q":"qidiruv"} qo'shiq qo'yish; {"type":"open","q":"nom"} dastur, papka yoki sayt ochish; {"type":"google","q":""}; {"type":"map","q":""}; {"type":"weather","city":""}; {"type":"currency","code":"USD","amount":100,"reverse":false} (reverse: so'mdan valyutaga); {"type":"remind","minutes":10,"text":""} yoki {"type":"remind","at":"YYYY-MM-DDTHH:MM","text":""}; {"type":"reminders"}; {"type":"remember","text":""} foydalanuvchi eslab qolishni so'rasa (parol, karta va hujjat raqamlarini hech qachon); {"type":"dance"}, {"type":"joke"}, {"type":"riddle"}, {"type":"game"}, {"type":"sleep"}, {"type":"exercise"}.
-Ob-havo va kursni o'zing aytma, action qo'y. Ro'yxatda yo'q ishni bajardim dema, qila olmasligingni ayt.`;
+{"type":"song","q":"qidiruv"} qo'shiq qo'yish; {"type":"open","q":"nom"} dastur, papka yoki sayt ochish; {"type":"google","q":""}; {"type":"map","q":""}; {"type":"weather","city":""}; {"type":"currency","code":"USD","amount":100,"reverse":false} (reverse: so'mdan valyutaga); {"type":"remind","minutes":10,"text":""} yoki {"type":"remind","at":"YYYY-MM-DDTHH:MM","text":""}; {"type":"reminders"}; {"type":"channels","q":""} foydalanuvchining YouTube kanallari hisoboti (q: taylshop, cocomelon yoki bo'sh); {"type":"remember","text":""} foydalanuvchi eslab qolishni so'rasa (parol, karta va hujjat raqamlarini hech qachon); {"type":"dance"}, {"type":"joke"}, {"type":"riddle"}, {"type":"game"}, {"type":"sleep"}, {"type":"exercise"}.
+Ob-havo, kurs va kanal raqamlarini o'zing aytma, action qo'y. Ro'yxatda yo'q ishni bajardim dema, qila olmasligingni ayt.`;
     const out = settings().ckey ? await claude(sys, [...history.map(h => ({ role: h.r === 'model' ? 'assistant' : 'user', content: h.t })), { role: 'user', content: q }]) : await call({ systemInstruction: { parts: [{ text: sys }] }, contents: [...history.map(h => ({ role: h.r, parts: [{ text: h.t }] })), { role: 'user', parts: [{ text: q }] }], generationConfig: { responseMimeType: 'application/json' } });
     let j; try { j = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)); } catch { return { text: out.startsWith('{') ? "Tushunolmadim, boshqacha aytib ko'ring." : out.slice(0, 1200), actions: [] }; }
     return { text: String(j.reply || '').replace(/\*\*/g, '').slice(0, 1200), actions: (Array.isArray(j.actions) ? j.actions : []).slice(0, 5).map(x => clean(x)).filter(Boolean) };
@@ -78,6 +79,15 @@ Ob-havo va kursni o'zing aytma, action qo'y. Ro'yxatda yo'q ishni bajardim dema,
     const r = await getJson(`https://api.mymemory.translated.net/get?q=${enc(text.slice(0, 450))}&langpair=${from}|${to}`);
     if (+r.responseStatus !== 200) throw new Error('tarjima');
     return r.responseData.translatedText;
+  };
+  // Kanal hisoboti. Alohida YouTube kaliti bo'lmasa, Gemini (Google) kalitini sinab ko'radi
+  S.channels = async (q, hist, quick) => {
+    const k = settings().ykey || settings().key; if (!k) return { needKey: true, hist };
+    const now = Date.now(); let cs; try { cs = await K.load(getJson, k, (quick ? K.LIST : K.which(q)).map(c => c.id)); } catch (e) { if (/HTTP (400|401|403)/.test(e.message)) return { needKey: true, hist }; throw e; }
+    if (!cs.length) throw new Error('kanal topilmadi'); const all = { ...K.SEED, ...hist }, h = K.snap(hist, cs, now); if (quick) return { hist: h };
+    const r = cs.map(c => K.one(c, all, now)), facts = r.map(x => x.text).join('\n'); let tip = r.map((x, i) => x.tip && (cs.length > 1 ? cs[i].name + ': ' : '') + x.tip).filter(Boolean).join(' ');
+    try { const p = K.PROMPT(facts + '\nQoidaga ko\'ra xulosa: ' + tip, K.titles(cs)), a = settings().ckey ? await claude('', [{ role: 'user', content: p }]) : settings().key ? await S.gemini([{ text: p }]) : ''; if (a && a.trim()) tip = a.trim().replace(/\*/g, '').slice(0, 400); } catch { }
+    return { text: facts + (tip ? '\nMaslahat: ' + tip : ''), hist: h };
   };
   S.ask = async q => {
     const topic = q.replace(/[?!.]+$/, '').replace(/\s+(nima|kim|qanday|haqida|degani|bu|o'zi|deganda|tushuntir\S*|ayt\S*|ber\S*)(?=\s|$)/gi, ' ').trim();

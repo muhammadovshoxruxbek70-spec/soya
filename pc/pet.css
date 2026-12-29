@@ -2,7 +2,7 @@
 html,body{height:100%;overflow:hidden;background:transparent;font:15px/1.4 "Segoe UI",system-ui,sans-serif;color:#1c2438;user-select:none}
 #top{position:absolute;left:10px;right:10px;bottom:196px;display:flex;flex-direction:column;gap:8px;align-items:center}
 #bubble{background:#fff;border:2.5px solid #26324a;border-radius:16px;padding:9px 14px;max-width:100%;position:relative;animation:pop .22s ease-out}
-#text{white-space:pre-line;overflow-wrap:anywhere;max-height:148px;overflow:auto;user-select:text}
+#text{white-space:pre-line;overflow-wrap:anywhere;max-height:230px;overflow:auto;user-select:text}
 #btns{display:flex;gap:6px;flex-wrap:wrap}#btns:not(:empty){margin-top:8px}
 #panel,#setup{background:#f3f7fc;border:2.5px solid #26324a;border-radius:16px;padding:9px;width:100%}
 .row{display:flex;gap:6px}.end{justify-content:flex-end;margin-top:8px}

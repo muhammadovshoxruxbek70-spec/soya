@@ -60,6 +60,7 @@ function parse(raw, now) {
   if (!t) return { type: 'empty' };
   if (/^(salom|assalom|hayrli|xayrli)/.test(t) && t.length < 30) return { type: 'hello' };
   if (/^(rahmat|raxmat)/.test(t)) return { type: 'thanks' };
+  if (require('./kanal').isAsk(t)) return { type: 'channels', q: t };
   if (/eslat/.test(t)) {
     if (/(ro'yxat|qanday|bormi)/.test(t)) return { type: 'reminders' };
     const r = parseReminder(t, now); return r ? { type: 'remind', ...r } : { type: 'remindHelp' };
@@ -143,6 +144,7 @@ function clean(a, now = Date.now()) {
       else { const m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)/.exec(a.at || ''); if (m) at = +new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]); }
       return at > now && S(a.text) ? { type: 'remind', at, text: S(a.text) } : null;
     }
+    case 'channels': return { type: 'channels', q: S(a.q) };
     case 'remember': return S(a.text) ? { type: 'remember', text: S(a.text) } : null;
     case 'dance': case 'joke': case 'riddle': case 'game': case 'sleep': case 'exercise': case 'reminders': return { type: a.type };
   }

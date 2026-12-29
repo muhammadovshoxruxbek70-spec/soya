@@ -28,7 +28,7 @@ const http = async (url, o = {}, again = true) => {
 const svc = require('./services')({
   getJson: async (u, ms) => (await http(u, ms ? { ms } : {}, !ms)).json(), getText: async u => (await http(u)).text(),
   postJson: async (u, b, h) => (await http(u, { method: 'POST', headers: { 'content-type': 'application/json', ...h }, body: JSON.stringify(b) })).json(),
-  settings: () => ({ city: data.city, key: key(), ckey: dec('ckey') }),
+  settings: () => ({ city: data.city, key: key(), ckey: dec('ckey'), ykey: dec('ykey') }),
 });
 // Ish stoli va Pusk menyusidagi nomlar bo'yicha ochadi, topilmasa mashhur saytni ochadi
 async function openThing(q) {
@@ -46,8 +46,11 @@ const open = u => { if (/^https:\/\//.test(u)) shell.openExternal(u); };
 const place = (x, y) => { if (Number.isFinite(x) && Number.isFinite(y)) win.setBounds({ x: Math.round(x), y: Math.round(y), width: W, height: H }); };
 const geo = () => { const b = win.getBounds(), c = drag || !win.isVisible() ? screen.getCursorScreenPoint() : { x: b.x + W / 2, y: b.y + H / 2 }; return { x: b.x, y: b.y, area: screen.getDisplayNearestPoint({ x: Math.round(c.x), y: Math.round(c.y) }).workArea }; };
 
-const publicState = () => ({ name: data.name, char: data.char, city: data.city, hasKey: !!(data.key || data.ckey), hasVoice: !!data.key, wake: data.wake !== false, wth: data.wth || .53, cont: !!data.cont, voice: data.voice !== false, walk: data.walk, watch: data.watch, image: data.image || null, best: data.best || 0 });
+const publicState = () => ({ name: data.name, char: data.char, city: data.city, hasKey: !!(data.key || data.ckey), hasVoice: !!data.key, hasYt: !!data.ykey, wake: data.wake !== false, wth: data.wth || .53, cont: !!data.cont, voice: data.voice !== false, walk: data.walk, watch: data.watch, image: data.image || null, best: data.best || 0 });
 
+// Kunlik raqamlarni jimgina yozib boradi: farqni solishtirish uchun
+async function kanalYoz() { try { const r = await svc.channels('', data.kanal || {}, true); if (!r.needKey) { data.kanal = r.hist; save(); } } catch (e) { note('kanal', e.message); } }
+setTimeout(kanalYoz, 60e3); setInterval(kanalYoz, 3 * 36e5);
 function menu() {
   const t = (label, k) => ({ label, type: 'checkbox', checked: !!data[k], click: () => { data[k] = !data[k]; save(); if (k === 'watch') watch(); if (k === 'noShot') win.setContentProtection(!!data.noShot); send('state', publicState()); menu(); } });
   const m = Menu.buildFromTemplate([
@@ -175,7 +178,8 @@ ipcMain.handle('set', (e, s) => {
   if (typeof s.wth === 'number' && s.wth > .4 && s.wth < .7) data.wth = s.wth;
   if (typeof s.best === 'number') data.best = s.best;
   if (typeof s.key === 'string' && s.key.trim()) { if (!safeStorage.isEncryptionAvailable()) throw new Error('shifrlash yo\'q'); data[s.key.trim().startsWith('sk-ant-') ? 'ckey' : 'key'] = safeStorage.encryptString(s.key.trim()).toString('base64'); }
-  if (s.removeKey) { delete data.key; delete data.ckey; }
+  if (typeof s.ykey === 'string' && s.ykey.trim()) { if (!safeStorage.isEncryptionAvailable()) throw new Error('shifrlash yo\'q'); data.ykey = safeStorage.encryptString(s.ykey.trim()).toString('base64'); setTimeout(kanalYoz, 1500); }
+  if (s.removeKey) { delete data.ykey; delete data.key; delete data.ckey; }
   save(); return publicState();
 });
 ipcMain.on('pos', (e, x, y) => { if (!drag) place(x, y); });
@@ -202,6 +206,8 @@ ipcMain.handle('do', async (e, type, a) => {
         data.history.push({ r: 'user', t: a.q }, { r: 'model', t: JSON.stringify({ reply: r.text, actions: r.actions }) }); data.history = data.history.slice(-24); save();
         return r;
       }
+      case 'channels': { const r = await svc.channels(a.q, data.kanal || {}); if (r.needKey) return { needKey: true }; data.kanal = r.hist; data.history.push({ r: 'user', t: a.q || 'Kanallarim hisoboti' }, { r: 'model', t: JSON.stringify({ reply: r.text, actions: [] }) }); data.history = data.history.slice(-24); save(); return { text: r.text }; }
+      case 'ytpage': open('https://console.cloud.google.com/apis/library/youtube.googleapis.com'); return {};
       case 'remember': data.facts = [...data.facts.filter(x => x !== a.text), String(a.text).slice(0, 200)].slice(-40); save(); return {};
       case 'open': return { ok: await openThing(String(a.q)) };
       case 'song': open(await svc.song(a.q)); return {};

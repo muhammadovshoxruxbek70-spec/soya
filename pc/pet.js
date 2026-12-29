@@ -17,7 +17,7 @@ function say(text, { m = 'talk', ms, btns = [], keep, mute, voice: loud } = {}) 
 const hush = () => { $('bubble').hidden = true; };
 const quiet = () => !$('panel').hidden || !$('setup').hidden || Talk.active;
 
-const CHIPS = [["🎵 Qo'shiq", "Qo'shiq qo'y"], ["💵 Kurs", "Valyuta kursi"], ["🌤️ Ob-havo", "Ob-havo"], ["😄 Hazil", "Hazil ayt"], ["❓ Topishmoq", "Topishmoq"], ["🎮 O'yin", "O'yin"], ["⏰ Eslatma", "eslat"], ["🌐 Tarjima", "tarjima"]];
+const CHIPS = [["📈 Kanallarim", "Kanallarim qalay"], ["🎵 Qo'shiq", "Qo'shiq qo'y"], ["💵 Kurs", "Valyuta kursi"], ["🌤️ Ob-havo", "Ob-havo"], ["😄 Hazil", "Hazil ayt"], ["❓ Topishmoq", "Topishmoq"], ["🎮 O'yin", "O'yin"], ["⏰ Eslatma", "eslat"], ["🌐 Tarjima", "tarjima"]];
 $('chips').append(...CHIPS.map(([l, q]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = l; b.onclick = () => run(q); return b; }));
 function openPanel(greet = true) { asleep = false; $('setup').hidden = true; $('panel').hidden = false; Body.fit(); api.focus(); setTimeout(() => $('in').focus(), 60); if (greet && $('bubble').hidden) say('Eshitaman!', { ms: 4000 }); }
 const closePanel = () => { $('panel').hidden = true; $('setup').hidden = true; };
@@ -43,11 +43,12 @@ async function exec(p) {
     case 'remember': await api.do('remember', p); fx('✨', 4); return;
     case 'open': r = await api.do('open', p); if (r && r.ok) { prop('🚀'); return say(`${r.ok} ochildi!`, { m: 'happy' }); } if (st.hasKey && !p.ai) return exec({ type: 'ask', q: p.q + ' ni och', ai: 1 }); return say(`"${p.q}" ni topolmadim.`, { btns: [['Googledan qidirish', () => api.do('google', p)]] });
     case 'thanks': fx('❤️', 5); return say('Arzimaydi!', { m: 'happy' });
-    case 'help': return say("Dastur va papkalarni ochaman, qo'shiq qo'yaman, valyuta va ob-havoni aytaman, hisoblayman, tarjima qilaman, xaritadan joy topaman, eslataman, hazil va topishmoq aytaman, o'yin o'ynayman.\nMasalan: \"10 daqiqadan keyin choy ich deb eslat\".");
+    case 'help': return say("Kanallaringiz hisobotini beraman, dastur va papkalarni ochaman, qo'shiq qo'yaman, valyuta va ob-havoni aytaman, hisoblayman, tarjima qilaman, xaritadan joy topaman, eslataman, hazil va topishmoq aytaman, o'yin o'ynayman.\nMasalan: \"10 daqiqadan keyin choy ich deb eslat\".");
     case 'song': say("Hozir topaman…", { m: 'think', keep: true }); await api.do('song', p); prop('🎧', 30000); fx('🎵', 14); say("Qo'ydim, brauzerda ochildi!", { m: 'dance' }); busyUntil = Date.now() + 30000; return;
     case 'dance': prop('🎧', 12000); fx('🎶', 14); say('Mana, qarang!', { m: 'dance' }); busyUntil = Date.now() + 12000; return;
     case 'currency': if (r = await ask('currency', p)) { prop('💵'); say(r.text); } return;
     case 'calc': prop('🧮'); return say(p.value === null ? "Nolga bo'lib bo'lmaydi." : (p.expr ? p.expr + ' = ' : 'Javob: ') + p.value.toLocaleString('ru-RU', { maximumFractionDigits: 8 }));
+    case 'channels': r = await ask('channels', p); if (!r) return; if (r.needKey) return say("Kanallaringizni ko'rishim uchun YouTube kaliti kerak. Bu bepul.", { ms: 30000, btns: [['Kalit olish', () => api.do('ytpage')], ['Kalitni qo\'yish', settings]] }); prop('📈'); return say(r.text, { ms: 60000 });
     case 'weather': if (r = await ask('weather', p)) weather(r); return;
     case 'translateHelp': fill(' inglizchaga tarjima qil'); $('in').setSelectionRange(0, 0); return say("Gap boshiga matnni yozing. Ruscha, turkcha va boshqa tillarga ham bo'ladi.");
     case 'translate': if (r = await ask('translate', p)) { prop('🌐'); say(r.text, { ms: 25000 }); } return;
@@ -99,9 +100,10 @@ api.on('hotkey', k => { $('mic').title = `Gapirish (${k})`; });
 api.on('state', s => { st = s; look(); });
 const look = () => { Talk.sync(); Body.walk(st.walk); Body.look(st.char === 'ninja' && !st.image); if ($('bars').dataset.c !== st.char) { $('bars').innerHTML = CHAR(st.char).svg; $('bars').dataset.c = st.char; } $('custom').hidden = !st.image; $('bars').style.display = st.image ? 'none' : ''; if (st.image) $('custom').src = st.image; };
 
-function settings() { $('panel').hidden = true; hush(); $('setup').hidden = false; Body.fit(); $('sName').value = st.name; $('sCity').value = st.city; $('sKey').value = ''; $('sKey').placeholder = st.hasKey ? 'saqlangan' : 'ixtiyoriy'; $('delKey').hidden = !st.hasKey; api.focus(); }
-$('setup').onsubmit = async e => { e.preventDefault(); try { st = await api.set({ name: $('sName').value, city: $('sCity').value, key: $('sKey').value }); closePanel(); say('Saqladim!', { m: 'happy' }); } catch { say('Kalitni saqlab bo\'lmadi.'); } };
+function settings() { $('panel').hidden = true; hush(); $('setup').hidden = false; Body.fit(); $('sName').value = st.name; $('sCity').value = st.city; $('sKey').value = ''; $('sKey').placeholder = st.hasKey ? 'saqlangan' : 'ixtiyoriy'; $('sYt').value = ''; $('sYt').placeholder = st.hasYt ? 'saqlangan' : 'ixtiyoriy'; $('delKey').hidden = !st.hasKey && !st.hasYt; api.focus(); }
+$('setup').onsubmit = async e => { e.preventDefault(); try { st = await api.set({ name: $('sName').value, city: $('sCity').value, key: $('sKey').value, ykey: $('sYt').value }); closePanel(); say('Saqladim!', { m: 'happy' }); } catch { say('Kalitni saqlab bo\'lmadi.'); } };
 $('sNo').onclick = closePanel; $('getKey').onclick = e => { e.preventDefault(); api.do('keypage'); };
+$('getYt').onclick = e => { e.preventDefault(); api.do('ytpage'); };
 $('delKey').onclick = async e => { e.preventDefault(); st = await api.set({ removeKey: true }); closePanel(); say('Kalit o\'chirildi.'); };
 
 // Ovoz: bir marta bosilsa yozadi, yana bosilsa yuboradi
