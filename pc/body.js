@@ -29,7 +29,7 @@ const Body = (() => {
   };
   B.act = (m, ms) => { B.mode = m; if (!['idle', 'walk'].includes(m)) { goal = null; plan = []; poseEnd = 0; } };
   B.stop = () => { goal = null; plan = []; };
-  B.hold = v => { held = v; goal = null; jump = null; plan = []; if (!v) { poseEnd = performance.now() + 900; pose = 'land'; if (ninja) ninja.st.mode = ''; } hp = null; };
+  B.hold = v => { held = v; goal = null; jump = null; plan = []; if (!v) { poseEnd = performance.now() + 900; pose = 'land'; if (ninja) ninja.st.mode = ''; if (shake > 2600) { plan = [ps('dizzy', TR.dizzy)]; rest = performance.now() + 5500; poseEnd = performance.now() + 450; } } shake = 0; hp = null; };
   B.cursor = c => { cur = c; }; B.walk = v => { walkOn = v; if (!v) B.stop(); };
   const to = (gx, gy, run) => ({ k: 'go', x: cl(gx, minX(), maxX()), y: cl(gy, minY(), maxY()), run }), any = () => [R(minX(), maxX()), R(minY(), maxY())];
   const leap = (gx, gy) => ({ k: 'jump', x: cl(gx, minX(), maxX()), y: cl(gy, minY(), maxY()) }), ps = (p, s) => ({ k: 'pose', p, s });
@@ -37,16 +37,22 @@ const Body = (() => {
   function think() {
     const r = Math.random(), [ax, ay] = any(), ang = R(0, 2 * PI);
     if (!on3d()) return [to(ax, ay)];
-    if (r < .34) return [to(ax, ay), ps('stand', R(1, 3))]; if (r < .46) return [to(ax, ay, true), ps('land', .5), ps('look', 3)]; if (r < .6) return [leap(x + Math.cos(ang) * R(140, 320), y + Math.sin(ang) * R(110, 300)), ps('stand', 1.5)];
-    if (r < .67) return [leap(x + R(-220, 220), y - R(100, 260)), leap(ax, ay), ps('look', 3)]; if (r < .75) return [ps('look', 4)]; if (r < .82) return [ps('stretch', 3.4)]; if (r < .91) return [ps('sit', R(6, 14))]; if (r < .97) return [ps('punch', 5.4)]; return [ps('exercise', 11)];
+    if (r < .24) return [trick()]; if (r < .44) return [to(ax, ay), Math.random() < .3 ? trick() : ps('stand', R(1, 3))]; if (r < .52) return [to(ax, ay, true), ps('land', .5), ps('look', 3)]; if (r < .64) return [leap(x + Math.cos(ang) * R(140, 320), y + Math.sin(ang) * R(110, 300)), ps('stand', 1.5)];
+    if (r < .7) return [leap(x + R(-220, 220), y - R(100, 260)), leap(ax, ay), ps('look', 3)]; if (r < .75) return [ps('look', 4)]; if (r < .82) return [ps('stretch', 3.4)]; if (r < .91) return [ps('sit', R(6, 14))]; if (r < .97) return [ps('punch', 5.4)]; return [ps('exercise', 11)];
   }
+  // Qiliqlar va davomiyligi (soniya)
+  const TR = { wave: 2.2, bow: 2.2, clap: 2, laugh: 2.6, sneeze: 2.2, yawn: 3.3, scratch: 1.9, shrug: 2, dab: 2.2, guitar: 5, dizzy: 4.2, meditate: 9 }, FX = { sneeze: ['💨', 4], guitar: ['🎵', 9], dizzy: ['💫', 6], meditate: ['✨', 5], yawn: ['💤', 2], laugh: ['😄', 3], clap: ['👏', 3] }; let shake = 0, greet = 0, lastTr = '';
+  B.TR = TR; const trick = () => { const n = new Date().getHours(), k = Object.keys(TR).filter(q => q !== lastTr && q !== 'dizzy' && q !== 'shrug'); lastTr = n >= 21 && Math.random() < .5 ? 'yawn' : k[Math.random() * k.length | 0]; return ps(lastTr, TR[lastTr]); };
+  B.any = () => { const k = Object.keys(TR).filter(q => q !== 'shrug'); return k[Math.random() * k.length | 0]; };
+  B.flip = () => { goal = null; plan = []; poseEnd = 0; if (!jump) jump = { x0: x, y0: y, x1: x, y1: y, t: 0, pre: .4, T: .78, h: 95, flip: true, z: 0 }; };
   const face = (a, dt, k = 9) => { let d = ((a - yaw + PI) % (2 * PI) + 2 * PI) % (2 * PI) - PI; yaw += cl(d * k, -8, 8) * dt; return Math.abs(d); };
+  const still0 = () => B.mode === 'idle' && document.getElementById('bubble').hidden && !quiet();
   let last = performance.now(), skip = 0, lt = 0;
   function frame(now) {
     requestAnimationFrame(frame); const calm = !goal && !jump && !held && ['idle', 'sleep', 'weak'].includes(B.mode); if (calm && (skip = !skip)) return; const dt = Math.min(.05, (now - last) / 1000), t = now / 1000; last = now; if (!ready || document.hidden) return;
-    const near = !held && Math.abs(cur.x - x) < 95 && cur.y > y - 215 && cur.y < y + 45; if (near && goal && !jump) { goal = null; plan = []; } if (near) rest = Math.max(rest, now + 1800); // sichqoncha yaqinlashsa to'xtab kutadi
+    const near = !held && Math.abs(cur.x - x) < 95 && cur.y > y - 215 && cur.y < y + 45; if (near && goal && !jump) { goal = null; plan = []; } if (near) { rest = Math.max(rest, now + 1800); if (on3d() && now - greet > 6e5 && still0() && poseEnd <= now && !jump) { greet = now; pose = 'wave'; poseEnd = now + 2000; } } // sichqoncha yaqinlashsa to'xtab kutadi
     const ui = quiet(), bub = !document.getElementById('bubble').hidden; let m = B.mode, dist = 0, o = {}, still = m === 'idle' || m === 'walk', ppx = x, ppy = y;
-    if (held) { m = 'hang'; if (hp) side += (cl((cur.x - hp.x) / dt / 900, -1, 1) - side) * Math.min(1, dt * 8); hp = { ...cur }; o.side = side; o.swing = Math.sin(t * 6) * .4; face(0, dt); }
+    if (held) { m = 'hang'; if (hp) shake += Math.hypot(cur.x - hp.x, cur.y - hp.y); if (hp) side += (cl((cur.x - hp.x) / dt / 900, -1, 1) - side) * Math.min(1, dt * 8); hp = { ...cur }; o.side = side; o.swing = Math.sin(t * 6) * .4; face(0, dt); }
     else if (jump) { const j = jump; j.t += dt; const pre = j.pre || 0, q = cl((j.t - pre) / j.T, 0, 1); if (j.t < pre) { m = 'crouch'; if (j.a != null) face(j.a, dt, 14); } else { m = 'air'; o.air = q; o.flip = j.flip; x = j.x0 + (j.x1 - j.x0) * q; y = j.y0 + (j.y1 - j.y0) * q; j.z = 4 * q * (1 - q) * j.h; if (j.flip) spin = q > .12 ? (3 * ((q - .12) / .8) ** 2 - 2 * ((q - .12) / .8) ** 3) * 2 * PI : 0; if (q >= .92 && j.flip) spin = 0; } if (q >= 1) { jump = null; spin = 0; if (still) { pose = 'land'; poseEnd = now + 650; if (ninja) ninja.st.mode = ''; } } }
     else if (still) {
       if (goal && !ui && !bub) {
@@ -54,7 +60,7 @@ const Body = (() => {
         vx = Math.sin(yaw) * ns; vy = Math.cos(yaw) * ns; dist = ns * dt; if (d < 5 || (d < 40 && off > 1.4 && sp < 12)) { goal = null; vx = vy = 0; } else { x += vx * dt; y += vy * dt * KY; } m = ns > 150 ? 'run' : ns > 6 || off > .4 ? 'walk' : 'stand'; if (off > .4 && ns < 20) dist = Math.max(dist, 34 * dt); o.speed = ns / 92;
       } else {
         vx = vy = 0; m = poseEnd > now ? pose : 'stand'; if (ui || bub) { goal = null; plan = []; if (m !== 'land') m = 'stand'; }
-        else if (poseEnd <= now) { if (plan.length) { const s = plan.shift(); if (s.k === 'go') goal = s; else if (s.k === 'pose') { pose = s.p; poseEnd = now + s.s * 1000; } else { const dx = s.x - x, dy = s.y - y, L = Math.hypot(dx, dy); if (L > 60) jump = { x0: x, y0: y, x1: s.x, y1: s.y, t: 0, pre: .42, T: .5 + L / 900, h: 45 + L * .12, a: Math.atan2(dx, dy / KY), flip: L > 170 && Math.random() < .5, z: 0 }; } } else if (now > rest) { rest = now + R(1200, 5200); if (walkOn) plan = think(); } }
+        else if (poseEnd <= now) { if (plan.length) { const s = plan.shift(); if (s.k === 'go') goal = s; else if (s.k === 'pose') { pose = s.p; poseEnd = now + s.s * 1000; if (ninja) ninja.st.mode = ''; if (FX[pose]) fx(...FX[pose]); } else { const dx = s.x - x, dy = s.y - y, L = Math.hypot(dx, dy); if (L > 60) jump = { x0: x, y0: y, x1: s.x, y1: s.y, t: 0, pre: .42, T: .5 + L / 900, h: 45 + L * .12, a: Math.atan2(dx, dy / KY), flip: L > 170 && Math.random() < .5, z: 0 }; } } else if (now > rest) { rest = now + R(1200, 5200); if (walkOn) plan = think(); } }
         if (!jump && m !== 'land') face(m === 'punch' || m === 'exercise' ? .75 : cl((cur.x - x) / 700, -.6, .6), dt, 4);
       }
     } else { vx = vy = 0; face(m === 'exercise' || m === 'fight' ? .75 : m === 'sleep' ? PI / 2 : 0, dt, 4); }

@@ -4,7 +4,7 @@ const enc = encodeURIComponent;
 const fmt = n => { const [a, b] = String(Math.round(n * 100) / 100).split('.'); return a.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (b ? ',' + b : ''); };
 const WMO = c => c === 0 ? ['☀️', 'ochiq'] : c <= 2 ? ['🌤️', 'biroz bulutli'] : c === 3 ? ['☁️', 'bulutli'] : c <= 48 ? ['🌫️', 'tuman'] : c <= 67 || (c >= 80 && c <= 82) ? ['🌧️', 'yomg\'ir'] : c <= 77 || c === 85 || c === 86 ? ['❄️', 'qor'] : ['⛈️', 'momaqaldiroq'];
 
-const K = require('./kanal');
+const K = require('./kanal'), TR = require('./treyding');
 module.exports = ({ getJson, getText, postJson, settings }) => {
   const S = {};
   let rates = null, ratesAt = 0, src = '';
@@ -38,9 +38,11 @@ module.exports = ({ getJson, getText, postJson, settings }) => {
   };
   // Miya: Claude kaliti bo'lsa Claude, bo'lmasa Gemini
   // Server band bo'lsa (503, 429) yoki aloqa uzilsa, keyingi modelga o'tib, qayta urinadi
-  const MODELS = ['gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']; let good = 0, goodAt = 0;
-  const retry = async (list, go) => {
-    const t0 = Date.now(), dead = {}; let last; for (let r = 0; r < 3; r++) { for (const m of list) { if (dead[m]) continue; if (last && Date.now() - t0 > 40000) throw last; try { return await go(m); } catch (e) { const c = +(/HTTP (\d+)/.exec(e.message) || [])[1] || 0; if ([400, 401, 403].includes(c)) throw e; if (c === 404) dead[m] = 1; if (!last || c !== 404) last = e; } } if (r < 2) await new Promise(k => setTimeout(k, 700 << r)); } throw last;
+  const MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.1-flash-lite'], THINK = { 'gemini-3.6-flash': 'minimal', 'gemini-flash-latest': 'low' }; let good = 0, goodAt = 0;
+  const codeOf = e => +(/HTTP (\d+)/.exec(e.message) || [])[1] || 0, perm = c => [400, 401, 403].includes(c);
+  // Birinchi model kechiksa, kutib o'tirmay ikkinchisidan ham so'raydi: kim oldin javob bersa, o'shaniki olinadi
+  const retry = async (list, go, hedge = 2500) => {
+    const t0 = Date.now(), dead = {}; for (let r = 0; ; r++) { try { return await new Promise((ok, no) => { let i = 0, live = 0, done = false, last, tm; const end = (f, v) => { if (!done) { done = true; clearTimeout(tm); f(v); } }; const next = () => { if (done) return; clearTimeout(tm); while (i < list.length && dead[list[i]]) i++; if (i >= list.length) { if (!live) end(no, last || new Error('HTTP 404 googleapis')); return; } const m = list[i++]; live++; tm = setTimeout(next, hedge); go(m).then(v => end(ok, v), e => { live--; const c = codeOf(e); if (perm(c)) return end(no, e); if (c === 404) dead[m] = 1; if (!last || c !== 404) last = e; next(); }); }; next(); }); } catch (e) { if (perm(codeOf(e)) || r >= 2 || Date.now() - t0 > 40000) throw e; await new Promise(k => setTimeout(k, 700 << r)); } }
   };
   const viaClaude = (sys, msgs) => retry(['claude-haiku-5-5'], async m => {
     const r = await postJson('https://api.anthropic.com/v1/messages', { model: m, max_tokens: 1200, ...(sys ? { system: sys } : {}), messages: msgs }, { 'x-api-key': settings().ckey, 'anthropic-version': '2023-06-01' }, 20000);
@@ -50,7 +52,7 @@ module.exports = ({ getJson, getText, postJson, settings }) => {
   const claude = async (sys, msgs) => { try { return await viaClaude(sys, msgs); } catch (e) { if (!settings().key) throw e; return call({ ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}), contents: msgs.map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] })) }); } };
   const call = async body => {
     if (Date.now() - goodAt > 6e5) good = 0;
-    return retry([...MODELS.slice(good), ...MODELS.slice(0, good)], async m => { const r = await postJson(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, body, { 'x-goog-api-key': settings().key }, 20000); const out = (r.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim(); if (!out) throw new Error('bo\'sh javob'); good = MODELS.indexOf(m); goodAt = Date.now(); return out; });
+    return retry([...MODELS.slice(good), ...MODELS.slice(0, good)], async m => { const send = b => postJson(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, b, { 'x-goog-api-key': settings().key }, 20000); let r; if (THINK[m]) try { r = await send({ ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel: THINK[m] } } }); } catch (e) { if (codeOf(e) !== 400) throw e; r = await send(body); delete THINK[m]; } else r = await send(body); const out = (r.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim(); if (!out) throw new Error('bo\'sh javob'); good = MODELS.indexOf(m); goodAt = Date.now(); return out; });
   };
   S.gemini = async parts => (await call({ contents: [{ parts }] })).replace(/\*\*/g, '');
   // Yosh, jarangdor bola ovozi
@@ -63,18 +65,18 @@ module.exports = ({ getJson, getText, postJson, settings }) => {
     const h = Buffer.alloc(44); h.write('RIFF', 0); h.writeUInt32LE(36 + b.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(24000, 24); h.writeUInt32LE(48000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(b.length, 40); return Buffer.concat([h, b]).toString('base64');
   };
   // Erkin suhbat: javob va bajariladigan ishlar ro'yxati
-  S.chat = async (q, { history, facts, reminders, name }) => {
+  S.chat = async (q, { history, facts, reminders, name, extra = '' }, wav) => {
     const d = new Date(), p = n => String(n).padStart(2, '0');
     const sys = `Sen ${name} — foydalanuvchining kompyuter ekranida yashaydigan aqlli, samimiy yordamchisan. O'zbek tilida (lotin), sizlab, xuddi yaqin do'stdek jonli va samimiy suhbatlash. Javobing ovoz chiqarib o'qilishi mumkin: qisqa (1-3 gap), og'zaki tilda, emoji, qavs va ro'yxatlarsiz yoz. Javobni savol bilan tugatma. Agar gap aniq senga aytilmagan bo'lsa (televizor, yonidagilarning suhbati), reply ni bo'sh qoldir, actions ham bo'sh bo'lsin. Gap ovozdan yozib olingan bo'lishi mumkin: xato so'zlarning ma'nosini o'zing tushun. Bilmasang yoki ma'lumot eskirgan bo'lishi mumkin bo'lsa, ochiq ayt, to'qima. Markdown ishlatma.
 Hozir: ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}, shahar: ${settings().city}.
 Foydalanuvchi haqida eslab qolganlaring: ${facts.length ? facts.join('; ') : "hozircha yo'q"}.
 Eslatmalari: ${reminders.length ? reminders.map(x => new Date(x.at).toLocaleString('ru-RU') + ' ' + x.text).join('; ') : "yo'q"}.
-Faqat JSON qaytar: {"reply":"javob","actions":[...]}. actions — hozir bajariladigan ishlar, tartib bilan, kerak bo'lmasa bo'sh. Mumkin bo'lganlari:
-{"type":"song","q":"qidiruv"} qo'shiq qo'yish; {"type":"open","q":"nom"} dastur, papka yoki sayt ochish; {"type":"google","q":""}; {"type":"map","q":""}; {"type":"weather","city":""}; {"type":"currency","code":"USD","amount":100,"reverse":false} (reverse: so'mdan valyutaga); {"type":"remind","minutes":10,"text":""} yoki {"type":"remind","at":"YYYY-MM-DDTHH:MM","text":""}; {"type":"reminders"}; {"type":"channels","q":""} foydalanuvchining YouTube kanallari hisoboti (q: taylshop, cocomelon yoki bo'sh); {"type":"remember","text":""} foydalanuvchi eslab qolishni so'rasa (parol, karta va hujjat raqamlarini hech qachon); {"type":"dance"}, {"type":"joke"}, {"type":"riddle"}, {"type":"game"}, {"type":"sleep"}, {"type":"exercise"}.
-Ob-havo, kurs va kanal raqamlarini o'zing aytma, action qo'y. Ro'yxatda yo'q ishni bajardim dema, qila olmasligingni ayt.`;
-    const out = settings().ckey ? await claude(sys, [...history.map(h => ({ role: h.r === 'model' ? 'assistant' : 'user', content: h.t })), { role: 'user', content: q }]) : await call({ systemInstruction: { parts: [{ text: sys }] }, contents: [...history.map(h => ({ role: h.r, parts: [{ text: h.t }] })), { role: 'user', parts: [{ text: q }] }], generationConfig: { responseMimeType: 'application/json' } });
+Faqat JSON qaytar: {${wav ? '"heard":"audiodagi gap aynan, lotin yozuvida",' : ""}"reply":"javob","mood":"","actions":[...]}. mood — javobingga mos qiliq: wave (salom, xayr), bow (minnatdorlik), clap (tabrik, yutuq), laugh (kulgili gap), shrug (bilmaslik), happy, dab, dizzy yoki bo'sh. actions — hozir bajariladigan ishlar, tartib bilan, kerak bo'lmasa bo'sh. Mumkin bo'lganlari:
+{"type":"song","q":"qidiruv"} qo'shiq qo'yish; {"type":"open","q":"nom"} dastur, papka yoki sayt ochish; {"type":"google","q":""}; {"type":"map","q":""}; {"type":"weather","city":""}; {"type":"currency","code":"USD","amount":100,"reverse":false} (reverse: so'mdan valyutaga); {"type":"remind","minutes":10,"text":""} yoki {"type":"remind","at":"YYYY-MM-DDTHH:MM","text":""}; {"type":"reminders"}; {"type":"channels","q":""} foydalanuvchining YouTube kanallari hisoboti (q: taylshop, cocomelon yoki bo'sh); {"type":"remember","text":""} foydalanuvchi eslab qolishni so'rasa (parol, karta va hujjat raqamlarini hech qachon); {"type":"gold"} oltin narxi; {"type":"market"} hozirgi oltin bozori holati; {"type":"dance"}, {"type":"trick","q":"wave|bow|clap|laugh|yawn|sneeze|dab|guitar|meditate|flip"} qiliq qilish, {"type":"joke"}, {"type":"riddle"}, {"type":"game"}, {"type":"sleep"}, {"type":"exercise"}.
+Ob-havo, kurs va kanal raqamlarini o'zing aytma, action qo'y. Ro'yxatda yo'q ishni bajardim dema, qila olmasligingni ayt.${wav ? '\n' + TR.RULE + ' ' + TR.L[0].t : TR.ground(q)}${extra}`;
+    const out = settings().ckey ? await claude(sys, [...history.map(h => ({ role: h.r === 'model' ? 'assistant' : 'user', content: h.t })), { role: 'user', content: q }]) : await call({ systemInstruction: { parts: [{ text: sys }] }, contents: [...history.map(h => ({ role: h.r, parts: [{ text: h.t }] })), { role: 'user', parts: wav ? [{ text: "Audiodagi gapga javob ber. Audioda gap bo'lmasa, heard: \"-\", reply bo'sh." }, { inline_data: { mime_type: 'audio/wav', data: wav } }] : [{ text: q }] }], generationConfig: { responseMimeType: 'application/json' } });
     let j; try { j = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)); } catch { return { text: out.startsWith('{') ? "Tushunolmadim, boshqacha aytib ko'ring." : out.slice(0, 1200), actions: [] }; }
-    return { text: String(j.reply || '').replace(/\*\*/g, '').slice(0, 1200), actions: (Array.isArray(j.actions) ? j.actions : []).slice(0, 5).map(x => clean(x)).filter(Boolean) };
+    return { heard: String(j.heard || '').slice(0, 600), mood: /^(wave|bow|clap|laugh|shrug|happy|dab|dizzy)$/.test(j.mood) ? j.mood : '', text: String(j.reply || '').replace(/\*\*/g, '').slice(0, 1200), actions: (Array.isArray(j.actions) ? j.actions : []).slice(0, 5).map(x => clean(x)).filter(Boolean) };
   };
   S.translate = async (text, to) => {
     if (settings().ckey) return claude('', [{ role: 'user', content: `Translate the text to language "${to}". Return only the translation.\n\n${text}` }]);
@@ -93,6 +95,14 @@ Ob-havo, kurs va kanal raqamlarini o'zing aytma, action qo'y. Ro'yxatda yo'q ish
     try { const p = K.PROMPT(facts + '\nQoidaga ko\'ra xulosa: ' + tip, K.titles(cs)), a = settings().ckey ? await claude('', [{ role: 'user', content: p }]) : settings().key ? await S.gemini([{ text: p }]) : ''; if (a && a.trim()) tip = a.trim().replace(/\*/g, '').slice(0, 400); } catch { }
     return { text: facts + (tip ? '\nMaslahat: ' + tip : ''), hist: h };
   };
+  // Shamlar: Twelve Data (bepul kalit bilan). Vaqt UTC
+  S.candles = async (iv, n) => { const r = await getJson(`https://api.twelvedata.com/time_series?symbol=${enc('XAU/USD')}&interval=${iv}&outputsize=${n}&timezone=UTC&apikey=${enc(settings().tdkey)}`, 20000); if (r.status === 'error' || !Array.isArray(r.values)) throw new Error('HTTP ' + (r.code || 500) + ' twelvedata ' + String(r.message || '').replace(settings().tdkey, '***').slice(0, 120)); return r.values.map(v => ({ t: Date.parse(v.datetime.replace(' ', 'T') + (v.datetime.length > 10 ? 'Z' : 'T00:00:00Z')), o: +v.open, h: +v.high, l: +v.low, c: +v.close })).filter(b => b.c > 0).reverse(); };
+  const tg = (m, b) => postJson(`https://api.telegram.org/bot${settings().tgkey}/${m}`, b, {});
+  S.tgSend = (chat, text) => tg('sendMessage', { chat_id: chat, text });
+  /** Bot qo'shilgan oxirgi guruhni topadi */
+  S.tgFind = async () => { const r = await tg('getUpdates', { allowed_updates: ['message', 'my_chat_member', 'channel_post'] }); const c = (r.result || []).map(u => (u.my_chat_member && ['member', 'administrator'].includes(u.my_chat_member.new_chat_member.status) && u.my_chat_member.chat) || (u.message && u.message.chat) || (u.channel_post && u.channel_post.chat)).filter(x => x && x.type !== 'private').pop(); return c ? { id: c.id, title: c.title } : null; };
+  // Oltin narxi: ikkita kalitsiz manba
+  S.gold = async () => { let v; try { v = (await getJson('https://api.gold-api.com/price/XAU', 6000)).price; } catch { v = (await getJson('https://xaus.com/api/v1/spot', 6000)).spot_usd_oz; } if (!(v > 0)) throw new Error('narx yo\'q'); return `Oltin hozir bir unsiyasi ${fmt(v)} dollar atrofida. Brokeringizdagi narx biroz farq qilishi mumkin.`; };
   S.ask = async q => {
     const topic = q.replace(/[?!.]+$/, '').replace(/\s+(nima|kim|qanday|haqida|degani|bu|o'zi|deganda|tushuntir\S*|ayt\S*|ber\S*)(?=\s|$)/gi, ' ').trim();
     const s = await getJson(`https://uz.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=${enc(topic)}&gsrlimit=1&prop=extracts&exintro=1&explaintext=1&exsentences=3`);

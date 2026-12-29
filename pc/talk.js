@@ -8,7 +8,7 @@ const Talk = (() => {
   function frame(b) {
     let e = 0; for (let i = 0; i < 1280; i += 2) e += b[i] * b[i]; e = Math.sqrt(e / 640); floor = e < floor ? floor * .8 + e * .2 : floor * 1.006 + .3; const loud = e > Math.max(110, floor * 2.2); pre.push(b); if (pre.length > 12) pre.shift();
     if (enr) { enr.buf.push(b); if (enr.buf.length >= (enr.n || 33)) { const k = enr; enr = null; k.done(join(k.buf)); } return; }
-    if (mode === 'listen') { rec.push(b); if (loud) { heard++; quietFor = 0; } else quietFor++; const n = rec.length; if (heard < 3 && n > 88) return finish(false); if (heard >= 3 && (quietFor > 15 || n > 375)) return finish(true); return; }
+    if (mode === 'listen') { rec.push(b); if (loud) { heard++; quietFor = 0; } else quietFor++; const n = rec.length; if (heard < 3 && n > 88) return finish(false); if (heard >= 3 && (quietFor > 10 || n > 375)) return finish(true); return; }
     if (mode !== 'wake') return; if (loud) { if (warm <= 0) { W.reset(); pre.slice(0, -1).forEach(q => W.feed(q)); } warm = 12; } else warm--; if (!gate) gate = Wake.gate(TH()); let s = 0; if (warm > 0 && W.feed(b)) { const v = W.vec(); s = Wake.score(v, pos, neg); if (s > gate.best && s > TH()) { hit = v; hitS = s; } }
     if (gate.step(loud, s) && Date.now() > mute) { mute = Date.now() + 2500; T.begin(true); }
   }
@@ -18,14 +18,14 @@ const Talk = (() => {
   async function finish(ok) {
     mode = 'off'; $('mic').classList.remove('on'); const me = turn;
     if (!ok) { if (hit && hitS < TH() + .06) { neg.push(hit); neg = neg.slice(-12); api.set({ wneg: neg.map(enc) }); } return T.quiet(); }
-    hit = null; const r = await ask('hear', { wav: toWav(join(rec)) }); if (me !== turn || !on) return; if (!r) return T.end(); if (!r.text || r.text.trim() === '-') return T.quiet();
-    const a = r.text.toLowerCase().replace(/[‘’ʻʼ`´]/g, "'").replace(/[.!?,]/g, '').trim(); if (/^(soya )?(xayr|hayr|bo'ldi|yetarli|to'xta|jim|ketaver|kerak emas|hech narsa|rahmat bo'ldi)( soya)?$/.test(a)) return T.quiet();
-    await run(r.text); await idle(me); if (me !== turn || !on) return; if (st.cont) listen(); else T.end();
+    hit = null; const r = await ask('voice', { wav: toWav(join(rec)) }); if (me !== turn || !on) return; if (!r) return T.end(); if (!r.heard || r.heard.trim() === '-') return T.quiet();
+    const a = r.heard.toLowerCase().replace(/[‘’ʻʼ`´]/g, "'").replace(/[.!?,]/g, '').trim(); if (/^(soya )?(xayr|hayr|bo'ldi|yetarli|to'xta|jim|ketaver|kerak emas|hech narsa|rahmat bo'ldi)( soya)?$/.test(a)) return T.quiet();
+    await heard_(r.heard, r.r); await idle(me); if (me !== turn || !on) return; if (st.cont) listen(); else T.end();
   }
   const idle = async me => { while (player && me === turn) await new Promise(r => setTimeout(r, 120)); };
   let chain = Promise.resolve();
-  T.speak = text => { const me = turn; const t = text.replace(/\((Vikipediya|Markaziy bank|bozor kursi)[^)]*\)/g, '').replace(/[^\p{L}\p{N}\p{P}\p{Zs}\n%°+=]/gu, '').replace(/°/g, ' daraja').replace(/\s+/g, ' ').trim(); if (!t) return; const tok = {}; player = tok; const got = api.do('tts', { text: t.slice(0, 900) }); chain = chain.then(async () => { const r = await got; if (me === turn && r && r.b) { act_(t); await new Promise(res => { const a = new Audio('data:audio/wav;base64,' + r.b); a.preservesPitch = false; a.playbackRate = 1.13; tok.a = a; a.onended = a.onerror = res; tok.stop = () => { a.pause(); res(); }; a.play().catch(res); }); } if (player === tok) player = null; }).catch(() => { if (player === tok) player = null; }); };
-  const act_ = t => { act('talk'); busyUntil = Date.now() + 1500 + t.length * 65; };
+  T.speak = text => { const me = turn; const t = text.replace(/\((Vikipediya|Markaziy bank|bozor kursi)[^)]*\)/g, '').replace(/[^\p{L}\p{N}\p{P}\p{Zs}\n%°+=]/gu, '').replace(/°/g, ' daraja').replace(/\s+/g, ' ').trim(); if (!t) return; const tok = {}; player = tok; /* birinchi gap alohida: ovoz tezroq boshlanadi */ let k = -1; for (let i = 20; i < t.length - 20 && i < 170; i++) if ('.!?'.includes(t[i]) && t[i + 1] === ' ') { k = i + 1; break; } const ps = (k < 0 ? [t] : [t.slice(0, k), t.slice(k).trim()]).map(x => ({ x, got: api.do('tts', { text: x.slice(0, 900) }) })); chain = chain.then(async () => { for (const { x, got } of ps) { const r = await got; if (me !== turn || !r || !r.b) continue; act_(x); await new Promise(res => { const a = new Audio('data:audio/wav;base64,' + r.b); a.preservesPitch = false; a.playbackRate = 1.13; tok.a = a; a.onended = a.onerror = res; tok.stop = () => { a.pause(); res(); }; a.play().catch(res); }); } if (player === tok) player = null; }).catch(() => { if (player === tok) player = null; }); };
+  const heard_ = (t, r) => window.voiceReply(t, r), act_ = t => { const w = moodT - Date.now(); if (w > 0) { const me = turn; setTimeout(() => { if (player && me === turn) act('talk'); }, w); return; } act('talk'); busyUntil = Date.now() + 1500 + t.length * 65; };
   T.hush = () => { turn++; if (player && player.stop) player.stop(); player = null; };
   T.begin = async w => { T.hush(); if (!st.hasVoice) return; if (!await mic()) return say("Mikrofon topilmadi yoki ruxsat yo'q."); on = true; if (!w) hit = null; asleep = false; listen(); };
   T.press = () => { if (mode === 'listen') return finish(heard > 0); T.begin(); };

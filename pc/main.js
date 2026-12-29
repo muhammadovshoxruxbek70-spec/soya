@@ -28,7 +28,7 @@ const http = async (url, o = {}, again = true) => {
 const svc = require('./services')({
   getJson: async (u, ms) => (await http(u, ms ? { ms } : {}, !ms)).json(), getText: async u => (await http(u)).text(),
   postJson: async (u, b, h, ms) => (await http(u, { ms, method: 'POST', headers: { 'content-type': 'application/json', ...h }, body: JSON.stringify(b) }, !ms)).json(),
-  settings: () => ({ city: data.city, key: key(), ckey: dec('ckey'), ykey: dec('ykey') }),
+  settings: () => ({ city: data.city, key: key(), ckey: dec('ckey'), ykey: dec('ykey'), tdkey: dec('tdkey'), tgkey: dec('tgkey') }),
 });
 // Ish stoli va Pusk menyusidagi nomlar bo'yicha ochadi, topilmasa mashhur saytni ochadi
 async function openThing(q) {
@@ -46,17 +46,36 @@ const open = u => { if (/^https:\/\//.test(u)) shell.openExternal(u); };
 const place = (x, y) => { if (Number.isFinite(x) && Number.isFinite(y)) win.setBounds({ x: Math.round(x), y: Math.round(y), width: W, height: H }); };
 const geo = () => { const b = win.getBounds(), c = drag || !win.isVisible() ? screen.getCursorScreenPoint() : { x: b.x + W / 2, y: b.y + H / 2 }; return { x: b.x, y: b.y, area: screen.getDisplayNearestPoint({ x: Math.round(c.x), y: Math.round(c.y) }).workArea }; };
 
-const publicState = () => ({ name: data.name, char: data.char, city: data.city, hasKey: !!(data.key || data.ckey), hasVoice: !!data.key, hasYt: !!data.ykey, wake: data.wake !== false, wth: data.wth || .53, cont: !!data.cont, voice: data.voice !== false, walk: data.walk, watch: data.watch, image: data.image || null, best: data.best || 0 });
+const publicState = () => ({ name: data.name, char: data.char, city: data.city, hasKey: !!(data.key || data.ckey), hasVoice: !!data.key, hasYt: !!data.ykey, hasTd: !!data.tdkey, hasTg: !!data.tgkey, tg: data.tg ? data.tg.title : '', wake: data.wake !== false, wth: data.wth || .53, cont: !!data.cont, voice: data.voice !== false, walk: data.walk, watch: data.watch, image: data.image || null, best: data.best || 0 });
 
 // Kunlik raqamlarni jimgina yozib boradi: farqni solishtirish uchun
 async function kanalYoz() { try { const r = await svc.channels('', data.kanal || {}, true); if (!r.needKey) { data.kanal = r.hist; save(); } } catch (e) { note('kanal', e.message); } }
 setTimeout(kanalYoz, 60e3); setInterval(kanalYoz, 3 * 36e5);
+// ——— Signal kuzatuvchi ———
+const SG = require('./signal'), sg = { m5: [], h1: [], m: null, err: '', busy: false };
+const merge = (a, b, n) => { const m = new Map(a.map(x => [x.t, x])); for (const x of b) m.set(x.t, x); return [...m.values()].sort((x, y) => x.t - y.t).slice(-n); };
+async function yubor(text, say = true) { if (say && data.sigOn !== false) send('signal', text); if (data.tg && data.tgkey) try { await svc.tgSend(data.tg.id, text); } catch (e) { note('telegram', e.message); } }
+async function kuzat() {
+  if (!data.tdkey || data.sigOn === false || sg.busy) return; const now = Date.now(), d = new Date(now), wd = d.getUTCDay(), h = d.getUTCHours(); if (sg.m && (wd === 6 || (wd === 5 && h >= 22) || (wd === 0 && h < 22))) return; sg.busy = true;
+  try {
+    const lh = sg.h1.length ? sg.h1[sg.h1.length - 1].t : 0; if (now - lh >= SG.HR) sg.h1 = merge(sg.h1, await svc.candles('1h', lh ? 60 : 5000), 5200); const l5 = sg.m5.length ? sg.m5[sg.m5.length - 1].t : 0; sg.m5 = merge(sg.m5, await svc.candles('5min', l5 && now - l5 < 6e6 ? 30 : 700), 900); sg.err = '';
+    const m = SG.look(sg.m5, sg.h1, now); if (!m) return; sg.m = m; data.sig = data.sig || [];
+    for (const s of SG.track(data.sig, sg.m5, now)) await yubor(`Oldingi signal (${SG.HIST[s.k].n}, ${s.d > 0 ? 'yuqoriga' : 'pastga'}): ${SG.res(s)}.`);
+    for (const s of m.sig) { if (now - s.at > 15 * 6e4 || data.sig.some(q => q.k === s.k && (q.r === undefined || q.at === s.at))) continue; data.sig.push(s); await yubor(SG.msg(s)); } data.sig = data.sig.slice(-200); save();
+  } catch (e) { sg.err = e.message; note('signal', e.message); } finally { sg.busy = false; }
+}
+/** Har 5 daqiqalik sham yopilgach, 8 soniyadan keyin */
+(function navbat() { setTimeout(() => { kuzat(); navbat(); }, SG.M5 - (Date.now() % SG.M5) + 8000); })(); setTimeout(kuzat, 20000);
+const sgText = async k => { if (!data.tdkey) return { needTd: true }; if (k === 'why') return { text: SG.why((data.sig || []).slice(-1)[0]) }; if (k === 'stats') return { text: SG.stats(data.sig || []) }; if (!sg.m || Date.now() - sg.m.t > 7 * 6e4) await kuzat(); return { text: !sg.m && sg.err ? (/HTTP (401|403)/.test(sg.err) ? "Bozor ma'lumoti kaliti ishlamadi yoki bepul tarifida oltin ochiq emas." : /HTTP 429/.test(sg.err) ? "Bepul ma'lumot limiti tugadi, birozdan keyin so'rang." : "Bozor ma'lumotini ololmadim, birozdan keyin so'rang.") : SG.state(sg.m) }; };
+const sgExtra = q => sg.m && /bozor|oltin|signal|trend|savdo|narx|stop|kirish/i.test(q) ? `\nHozirgi bozor (faqat shunga tayan): ${SG.state(sg.m)}\nOxirgi signal: ${SG.why((data.sig || []).slice(-1)[0])}` : '';
 function menu() {
   const t = (label, k) => ({ label, type: 'checkbox', checked: !!data[k], click: () => { data[k] = !data[k]; save(); if (k === 'watch') watch(); if (k === 'noShot') win.setContentProtection(!!data.noShot); send('state', publicState()); menu(); } });
   const m = Menu.buildFromTemplate([
     { label: 'Uyini ochish', click: () => openHouse() },
     { label: 'Gaplashish', click: () => { win.showInactive(); send('open'); } },
     { label: `Ovoz bilan gapirish${HOTKEY ? ' (' + HOTKEY.replace('Control', 'Ctrl').replace('Space', 'Probel') + ')' : ''}`, click: () => { win.showInactive(); send('voice'); } },
+    { label: 'Signal sozlamalari', click: () => { win.showInactive(); send('sigset'); } },
+    { label: 'Signallarni kuzatsin', type: 'checkbox', checked: data.sigOn !== false, click: i => { data.sigOn = i.checked; save(); if (i.checked) kuzat(); } },
     { label: 'Sozlamalar', click: () => { win.showInactive(); send('settings'); } },
     { type: 'separator' },
     { label: 'Ismini o\'rgatish (ovozingizni taniydi)', click: () => { win.showInactive(); send('enroll'); } },
@@ -179,6 +198,7 @@ ipcMain.handle('set', (e, s) => {
   if (typeof s.best === 'number') data.best = s.best;
   if (typeof s.key === 'string' && s.key.trim()) { if (!safeStorage.isEncryptionAvailable()) throw new Error('shifrlash yo\'q'); data[s.key.trim().startsWith('sk-ant-') ? 'ckey' : 'key'] = safeStorage.encryptString(s.key.trim()).toString('base64'); }
   if (typeof s.ykey === 'string' && s.ykey.trim()) { if (!safeStorage.isEncryptionAvailable()) throw new Error('shifrlash yo\'q'); data.ykey = safeStorage.encryptString(s.ykey.trim()).toString('base64'); setTimeout(kanalYoz, 1500); }
+  for (const k of ['tdkey', 'tgkey']) if (typeof s[k] === 'string' && s[k].trim()) { if (!safeStorage.isEncryptionAvailable()) throw new Error('shifrlash yo\'q'); data[k] = safeStorage.encryptString(s[k].trim()).toString('base64'); if (k === 'tgkey') delete data.tg; if (k === 'tdkey') { sg.h1 = []; setTimeout(kuzat, 500); } }
   if (s.removeKey) { delete data.ykey; delete data.key; delete data.ckey; }
   save(); return publicState();
 });
@@ -202,10 +222,15 @@ ipcMain.handle('do', async (e, type, a) => {
       case 'translate': return { text: await svc.translate(a.text, a.to) };
       case 'ask': {
         if (!data.key && !data.ckey) return await svc.ask(a.q);
-        let r; try { r = await svc.chat(a.q, { history: data.history, facts: data.facts, reminders: data.reminders, name: data.name }); } catch (e) { note('xato ask', e.message); if (!/HTTP (400|401|403)/.test(e.message) && /\b(nima|kim|haqida|degani|qayerda|qachon)\b/i.test(a.q)) { const w = await svc.ask(a.q).catch(() => null); if (w && w.text) return { text: 'AI hozir band ekan, Vikipediyada shunday yozilgan: ' + w.text }; } throw e; }
-        data.history.push({ r: 'user', t: a.q }, { r: 'model', t: JSON.stringify({ reply: r.text, actions: r.actions }) }); data.history = data.history.slice(-24); save();
+        let r; try { r = await svc.chat(a.q, { extra: sgExtra(a.q), history: data.history, facts: data.facts, reminders: data.reminders, name: data.name }); } catch (e) { note('xato ask', e.message); if (!/HTTP (400|401|403)/.test(e.message) && /\b(nima|kim|haqida|degani|qayerda|qachon)\b/i.test(a.q)) { const w = await svc.ask(a.q).catch(() => null); if (w && w.text) return { text: 'AI hozir band ekan, Vikipediyada shunday yozilgan: ' + w.text }; } throw e; }
+        data.history.push({ r: 'user', t: a.q }, { r: 'model', t: JSON.stringify({ reply: r.text, actions: r.actions }) }); data.history = data.history.slice(-16); save();
         return r;
       }
+      case 'signal': return await sgText(a.k);
+      case 'tgfind': { if (!data.tgkey) return { no: 'token' }; const c = await svc.tgFind(); if (!c) return { no: 'guruh' }; data.tg = c; save(); await svc.tgSend(c.id, 'Salom! Men Soya. Oltin bo\'yicha shart bajarilsa, shu yerga yozaman. Bu ta\'lim uchun xabar, savdo maslahati emas.'); return { title: c.title }; }
+      case 'tdpage': open('https://twelvedata.com/register'); return {};
+      case 'tgpage': open('https://t.me/BotFather'); return {};
+      case 'trade': return { text: a.d && a.d.k === 'gold' ? await svc.gold() : require('./treyding').say(a.d, a.q) };
       case 'channels': { const r = await svc.channels(a.q, data.kanal || {}); if (r.needKey) return { needKey: true }; data.kanal = r.hist; data.history.push({ r: 'user', t: a.q || 'Kanallarim hisoboti' }, { r: 'model', t: JSON.stringify({ reply: r.text, actions: [] }) }); data.history = data.history.slice(-24); save(); return { text: r.text }; }
       case 'ytpage': open('https://console.cloud.google.com/apis/library/youtube.googleapis.com'); return {};
       case 'remember': data.facts = [...data.facts.filter(x => x !== a.text), String(a.text).slice(0, 200)].slice(-40); save(); return {};
@@ -218,10 +243,12 @@ ipcMain.handle('do', async (e, type, a) => {
       case 'reminders': return { list: [...data.reminders].sort((x, y) => x.at - y.at) };
       case 'wakebin': return { b: fs.readFileSync(path.join(__dirname, 'wake.bin')).toString('base64') };
       case 'tts': return { b: await svc.tts(a.text) };
+      // Ovoz bir marta yuboriladi: bitta so'rovda ham eshitadi, ham javob beradi
+      case 'voice': { if (data.ckey) return { heard: (await svc.gemini([{ text: 'Audiodagi o\'zbekcha gapni lotin yozuvida aynan yozib ber. Faqat matn. Gap bo\'lmasa: -' }, { inline_data: { mime_type: 'audio/wav', data: a.wav } }])).trim() }; const t0 = Date.now(), r = await svc.chat('', { extra: sgExtra('bozor'), history: data.history, facts: data.facts, reminders: data.reminders, name: data.name }, a.wav); note('javob', Date.now() - t0 + ' ms'); if (r.heard && r.heard !== '-') { data.history.push({ r: 'user', t: r.heard }, { r: 'model', t: JSON.stringify({ reply: r.text, actions: r.actions }) }); data.history = data.history.slice(-16); save(); } return { heard: r.heard, r }; }
       case 'hear': return { text: await svc.gemini([{ text: 'Audiodagi o\'zbekcha gapni lotin yozuvida aynan yozib ber. Faqat matn. Gap bo\'lmasa: -' }, { inline_data: { mime_type: 'audio/wav', data: a.wav } }]) };
     }
   } catch (err) {
-    note('xato', type, err.message); const x = err.message, h = +(/HTTP (\d+)/.exec(x) || [])[1] || 0, ai = /googleapis|anthropic/.test(x);
+    note('xato', type, err.message); const x = err.message, h = +(/HTTP (\d+)/.exec(x) || [])[1] || 0, ai = /generativelanguage|anthropic/.test(x);
     return { error: /ULANISH/.test(x) ? (net.isOnline() ? 'host' : 'net') : ai && [400, 401, 403].includes(h) ? 'key' : ai && h === 429 ? 'limit' : ai && h >= 500 ? 'busy' : 'svc', code: h };
   }
 });

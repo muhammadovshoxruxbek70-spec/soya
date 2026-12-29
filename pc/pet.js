@@ -15,12 +15,12 @@ function say(text, { m = 'talk', ms, btns = [], keep, mute, voice: loud } = {}) 
   act(m, Math.min(ms, m === 'talk' ? 3500 : 7000));
 }
 const hush = () => { $('bubble').hidden = true; };
-const quiet = () => !$('panel').hidden || !$('setup').hidden || Talk.active;
+const quiet = () => !$('panel').hidden || !$('setup').hidden || !$('sig').hidden || Talk.active;
 
-const CHIPS = [["📈 Kanallarim", "Kanallarim qalay"], ["🎵 Qo'shiq", "Qo'shiq qo'y"], ["💵 Kurs", "Valyuta kursi"], ["🌤️ Ob-havo", "Ob-havo"], ["😄 Hazil", "Hazil ayt"], ["❓ Topishmoq", "Topishmoq"], ["🎮 O'yin", "O'yin"], ["⏰ Eslatma", "eslat"], ["🌐 Tarjima", "tarjima"]];
+const CHIPS = [["📈 Kanallarim", "Kanallarim qalay"], ["🎵 Qo'shiq", "Qo'shiq qo'y"], ["📊 Bozor", "Bozor qanday"], ["💵 Kurs", "Valyuta kursi"], ["🌤️ Ob-havo", "Ob-havo"], ["😄 Hazil", "Hazil ayt"], ["❓ Topishmoq", "Topishmoq"], ["🎮 O'yin", "O'yin"], ["⏰ Eslatma", "eslat"], ["🌐 Tarjima", "tarjima"]];
 $('chips').append(...CHIPS.map(([l, q]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = l; b.onclick = () => run(q); return b; }));
 function openPanel(greet = true) { asleep = false; $('setup').hidden = true; $('panel').hidden = false; Body.fit(); api.focus(); setTimeout(() => $('in').focus(), 60); if (greet && $('bubble').hidden) say('Eshitaman!', { ms: 4000 }); }
-const closePanel = () => { $('panel').hidden = true; $('setup').hidden = true; };
+const closePanel = () => { $('sig').hidden = true; $('panel').hidden = true; $('setup').hidden = true; };
 $('panel').onsubmit = e => { e.preventDefault(); const v = $('in').value; $('in').value = ''; run(v); };
 addEventListener('keydown', e => { if (e.key === 'Escape') { closePanel(); hush(); game = null; } });
 function fill(v) { openPanel(false); $('in').value = v; }
@@ -33,27 +33,36 @@ async function run(raw) {
   const list = await api.parse(raw); await many(list);
 }
 const zz = ms => new Promise(r => setTimeout(r, ms));
-async function many(list, first) { if (first) { say(first); if (list.length) await zz(Math.min(4500, 900 + first.length * 35)); } for (let i = 0; i < list.length; i++) { await exec(list[i]); if (i < list.length - 1) await zz(2600); } }
+const LOCAL = l => l.every(x => !['ask', 'empty', 'open', 'hello', 'thanks', 'joke', 'riddle', 'help'].includes(x.type));
+// Ovozli savol: tayyor javob kelgan bo'lsa, o'shani aytadi
+window.voiceReply = async (text, r) => { const l = await api.parse(text); if (!r || LOCAL(l) || game) return run(text); return aiReply(r); };
+function aiReply(r) { if (r.text || r.actions.length) prop('💡'); if (r.actions.length) return many(r.actions.map(a => ({ ...a, ai: 1 })), r.text); if (!r.text && Talk.active) return Talk.quiet(); say(r.text || "Tushunolmadim, boshqacha aytib ko'ring.", { ms: 30000 }); mood(r.text ? r.mood : 'shrug'); }
+let moodT = 0;
+function mood(m) { if (!m) return; const d = (Body.TR[m] || 1.9) * 1000; act(m, d); moodT = Date.now() + d; }
+async function many(list, first) { if (first) { say(first); if (list.length) await zz(Math.min(2200, 500 + first.length * 22)); } for (let i = 0; i < list.length; i++) { await exec(list[i]); if (i < list.length - 1) await zz(1600); } }
 async function exec(p) {
   let r;
   switch (p.type) {
     case 'empty': return;
-    case 'hello': fx('👋', 3); return say(`Salom! Men ${st.name}. Nima qilay?`, { m: 'happy' });
+    case 'hello': fx('👋', 3); say(pick([`Salom! Men ${st.name}. Nima qilay?`, 'Assalomu alaykum! Kelganingiz zo\'r bo\'ldi.', 'Salom-salom! Sizni kutib turgandim.', 'Salom! Bugun nima ish qilamiz?'])); return mood('wave');
+    case 'trick': { const q = p.q === 'any' ? Body.any() : p.q; if (q === 'flip') { hush(); act('idle'); return Body.flip(); } say(pick(['Mana, qarang!', 'Hop!', 'Marhamat!', 'Buni bilaman!']), { ms: 2500 }); return mood(q); }
     case 'google': await api.do('google', p); return say(`Googledan qidirdim: ${p.q}`);
     case 'remember': await api.do('remember', p); fx('✨', 4); return;
     case 'open': r = await api.do('open', p); if (r && r.ok) { prop('🚀'); return say(`${r.ok} ochildi!`, { m: 'happy' }); } if (st.hasKey && !p.ai) return exec({ type: 'ask', q: p.q + ' ni och', ai: 1 }); return say(`"${p.q}" ni topolmadim.`, { btns: [['Googledan qidirish', () => api.do('google', p)]] });
-    case 'thanks': fx('❤️', 5); return say('Arzimaydi!', { m: 'happy' });
+    case 'thanks': fx('❤️', 5); say(pick(['Arzimaydi!', 'Doim xizmatingizdaman!', 'Sizga yordam bersam, xursandman.'])); return mood('bow');
     case 'help': return say("Kanallaringiz hisobotini beraman, dastur va papkalarni ochaman, qo'shiq qo'yaman, valyuta va ob-havoni aytaman, hisoblayman, tarjima qilaman, xaritadan joy topaman, eslataman, hazil va topishmoq aytaman, o'yin o'ynayman.\nMasalan: \"10 daqiqadan keyin choy ich deb eslat\".");
     case 'song': say("Hozir topaman…", { m: 'think', keep: true }); await api.do('song', p); prop('🎧', 30000); fx('🎵', 14); say("Qo'ydim, brauzerda ochildi!", { m: 'dance' }); busyUntil = Date.now() + 30000; return;
     case 'dance': prop('🎧', 12000); fx('🎶', 14); say('Mana, qarang!', { m: 'dance' }); busyUntil = Date.now() + 12000; return;
     case 'currency': if (r = await ask('currency', p)) { prop('💵'); say(r.text); } return;
     case 'calc': prop('🧮'); return say(p.value === null ? "Nolga bo'lib bo'lmaydi." : (p.expr ? p.expr + ' = ' : 'Javob: ') + p.value.toLocaleString('ru-RU', { maximumFractionDigits: 8 }));
+    case 'signal': if (p.k === 'setup') return sigset(); r = await ask('signal', p); if (!r) return; if (r.needTd) return say("Bozorni kuzatishim uchun bepul ma'lumot kaliti kerak.", { ms: 30000, btns: [['Sozlash', sigset]] }); prop('📊', 15000); return say(r.text, { ms: 60000 });
+    case 'trade': r = await api.do('trade', p); if (!r || r.error) return say(ERR[(r && r.error) || 'svc']); prop('📊', 15000); return say(r.text, { ms: 60000 });
     case 'channels': r = await ask('channels', p); if (!r) return; if (r.needKey) return say("Kanallaringizni ko'rishim uchun YouTube kaliti kerak. Bu bepul.", { ms: 30000, btns: [['Kalit olish', () => api.do('ytpage')], ['Kalitni qo\'yish', settings]] }); prop('📈'); return say(r.text, { ms: 60000 });
     case 'weather': if (r = await ask('weather', p)) weather(r); return;
     case 'translateHelp': fill(' inglizchaga tarjima qil'); $('in').setSelectionRange(0, 0); return say("Gap boshiga matnni yozing. Ruscha, turkcha va boshqa tillarga ham bo'ladi.");
     case 'translate': if (r = await ask('translate', p)) { prop('🌐'); say(r.text, { ms: 25000 }); } return;
     case 'map': await api.do('map', p); prop('🗺️'); return say(`"${p.q}" xaritada ochildi.`);
-    case 'joke': say(fresh(JOKES, 'j'), { m: 'happy', btns: [['Yana', () => run('hazil')]] }); return fx('😂', 5);
+    case 'joke': say(fresh(JOKES, 'j'), { btns: [['Yana', () => run('hazil')]] }); fx('😂', 5); return mood('laugh');
     case 'riddle': { const [q, a] = fresh(RIDDLES, 'r'); prop('❓', 20000); return say(q, { ms: 60000, btns: [['Javobi', () => { fx('💡', 3); say(a + '!', { m: 'happy', btns: [['Yana', () => run('topishmoq')]] }); }]] }); }
     case 'game': game = { n: 1 + Math.floor(Math.random() * 20), t: 0 }; prop('🎲'); openPanel(false); return say("1 dan 20 gacha son o'yladim. Toping-chi, raqamni yozing!", { ms: 60000 });
     case 'time': { const d = new Date(); return say(`Soat ${d.toTimeString().slice(0, 5)}. Bugun ${d.getDate()}-${['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'][d.getMonth()]}, ${['yakshanba', 'dushanba', 'seshanba', 'chorshanba', 'payshanba', 'juma', 'shanba'][d.getDay()]}.`); }
@@ -64,8 +73,8 @@ async function exec(p) {
     case 'reminders': r = await api.do('reminders'); return say(r.list.length ? r.list.map(x => `${when(x.at)} — ${x.text}`).join('\n') : "Hozircha eslatma yo'q.");
     case 'ask':
       if (!(r = await ask('ask', p))) return;
-      if (r.actions) { if (r.text || r.actions.length) { prop('💡'); fx('✨', 4); } return r.actions.length ? many(r.actions.map(a => ({ ...a, ai: 1 })), r.text) : !r.text && Talk.active ? Talk.quiet() : say(r.text || "Tushunolmadim, boshqacha aytib ko'ring.", { ms: 30000 }); }
-      if (r.none) return say("Bunga aniq javob topolmadim.", { ms: 15000, btns: [['Googledan qidirish', () => api.do('google', p)]] });
+      if (r.actions) return aiReply(r);
+      if (r.none) { say("Bunga aniq javob topolmadim.", { ms: 15000, btns: [['Googledan qidirish', () => api.do('google', p)]] }); return mood('shrug'); }
       prop('💡'); fx('✨', 4); return say(r.text, { ms: 30000 });
   }
 }
@@ -106,20 +115,28 @@ $('sNo').onclick = closePanel; $('getKey').onclick = e => { e.preventDefault(); 
 $('getYt').onclick = e => { e.preventDefault(); api.do('ytpage'); };
 $('delKey').onclick = async e => { e.preventDefault(); st = await api.set({ removeKey: true }); closePanel(); say('Kalit o\'chirildi.'); };
 
+// Signal sozlamalari
+function sigset() { closePanel(); hush(); $('sig').hidden = false; $('sTd').value = $('sTg').value = ''; $('sTd').placeholder = st.hasTd ? 'saqlangan' : 'kalit'; $('sTg').placeholder = st.hasTg ? 'saqlangan' : 'ixtiyoriy'; $('tgNow').textContent = st.tg ? 'Ulangan: ' + st.tg : ''; Body.fit(); api.focus(); }
+api.on('sigset', sigset); $('gNo').onclick = closePanel; $('getTd').onclick = e => { e.preventDefault(); api.do('tdpage'); }; $('getTg').onclick = e => { e.preventDefault(); api.do('tgpage'); };
+const sigSave = async () => { st = await api.set({ tdkey: $('sTd').value, tgkey: $('sTg').value }); };
+$('sig').onsubmit = async e => { e.preventDefault(); try { await sigSave(); closePanel(); say('Saqladim! "Bozor qanday" deb so\'rang.', { m: 'happy' }); } catch { say('Saqlab bo\'lmadi.'); } };
+$('tgGo').onclick = async () => { await sigSave(); const r = await api.do('tgfind'); closePanel(); if (r.title) { st.tg = r.title; say(`"${r.title}" guruhiga ulandim, sinov xabarini yubordim.`, { m: 'happy' }); mood('clap'); } else say(r.no === 'token' ? 'Avval bot tokenini qo\'ying.' : r.no === 'guruh' ? 'Guruhni topolmadim. Botni guruhga qo\'shib, qaytadan bosing.' : 'Telegram javob bermadi. Tokenni tekshiring.'); };
+api.on('signal', t => { asleep = false; prop('📊', 60000); beep(); say(t, { ms: 90000, voice: true }); });
+
 // Ovoz: bir marta bosilsa yozadi, yana bosilsa yuboradi
 $('mic').onclick = voice;
 function voice() { if (!st.hasVoice) { openPanel(false); return say("Ovozingizni tushunishim uchun bepul Gemini kaliti kerak. Hozircha yozib gaplashsak bo'ladi.", { ms: 12000, btns: [['Kalit qo\'yish', settings]] }); } Talk.press(); }
 api.on('enroll', () => st.hasVoice ? Talk.enroll() : voice());
 
 // Sichqoncha: bo'sh joy bosilsa, ortidagi oynaga o'tadi
-let over = null, down = null, dragging = false;
+let clicks = [], over = null, down = null, dragging = false;
 addEventListener('mousemove', e => {
   const h = !!(e.target.closest && e.target.closest('.hit')) || !!down;
   if (h !== over) { over = h; api.mouse(h); }
   if (down && !dragging && Math.hypot(e.screenX - down.x, e.screenY - down.y) > 5) { dragging = true; api.drag(true); hush(); closePanel(); act('jump'); Body.hold(true); }
 });
 pet.addEventListener('pointerdown', e => { if (e.button) return; down = { x: e.screenX, y: e.screenY }; pet.setPointerCapture(e.pointerId); });
-const release = click => { if (!down) return; down = null; if (dragging) { dragging = false; api.drag(false); act(rest()); api.geo().then(g => { Body.set(g); Body.hold(false); }); } else if (click) { if ($('panel').hidden) { fx('✨', 3); openPanel(); } else { closePanel(); hush(); } } };
+const release = click => { if (!down) return; down = null; if (dragging) { dragging = false; api.drag(false); act(rest()); api.geo().then(g => { Body.set(g); Body.hold(false); }); } else if (click) { const n = Date.now(); clicks = [...clicks.filter(c => n - c < 2200), n]; if (clicks.length >= 4) { clicks = []; closePanel(); say(pick(["Voy, qitig'im keldi!", 'Ha-ha, bo\'ldi-bo\'ldi!', 'Hoy, kulib yubordim-ku!']), { ms: 2800 }); mood('laugh'); } else if ($('panel').hidden) { fx('✨', 3); openPanel(); } else { closePanel(); hush(); } } };
 pet.addEventListener('pointerup', () => release(true)); pet.addEventListener('pointercancel', () => release(false)); addEventListener('blur', () => release(false));
 addEventListener('contextmenu', e => { e.preventDefault(); if (e.target.closest('#pet')) api.menu(); });
 

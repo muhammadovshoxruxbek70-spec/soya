@@ -55,6 +55,7 @@ function parseReminder(t, now = new Date()) {
   return { at: +at, text: rest || 'vaqt bo\'ldi' };
 }
 
+const TRICK = [['wave', /qo'l\S*\s*silki|xayrlash|salomlash/], ['bow', /ta'zim/], ['clap', /qarsak|chapak/], ['laugh', /\bkul(gin|ib ber|ib yubor)?$/], ['yawn', /esna/], ['sneeze', /aksir/], ['shrug', /yelka\S*\s*qis/], ['dab', /\bdab\b/], ['guitar', /gitara chal/], ['dizzy', /bosh\S*\s*aylan/], ['meditate', /meditatsiya/], ['flip', /salto|\bsakra/], ['any', /qiliq|hunar\S*\s*ko'rsat|nimadir ko'rsat/]];
 function parse(raw, now) {
   const t = norm(raw);
   if (!t) return { type: 'empty' };
@@ -75,11 +76,14 @@ function parse(raw, now) {
     const q = t.replace(/(qo'shi[qg]\S*|musiqa\S*|muzika\S*|\bqo'y\S*|\bber\S*|\bchal\S*|\bmenga\b|\bbitta\b|\bbiror\b|\biltimos\b|\btopib\b)/g, ' ').replace(/\s+/g, ' ').trim();
     return { type: 'song', q: q || 'o\'zbek qo\'shiqlari' };
   }
+  const tr = TRICK.find(([, r]) => r.test(t)); if (tr) return { type: 'trick', q: tr[0] };
   if (/raqs|o'yinga tush/.test(t)) return { type: 'dance' };
   if (/ob-?\s?havo|harorat|yomg'ir|necha gradus/.test(t)) {
     const m = t.match(/([a-z']{3,}?)(da|ning)\s+ob-?\s?havo/);
     return { type: 'weather', city: m && !/^(bugun|erta|hozir)/.test(m[1]) ? m[1] : null };
   }
+  const sg = require('./signal').detect(t); if (sg) return { type: 'signal', k: sg };
+  const td = require('./treyding').detect(t); if (td) return { type: 'trade', d: td, q: t };
   const cur = CUR.find(([, r]) => r.test(t));
   if (cur || /valyuta|\bkurs/.test(t)) {
     const a = t.replace(/(\d)\s(?=\d{3}\b)/g, '$1').match(/\d+(?:[.,]\d+)?/);
@@ -144,6 +148,9 @@ function clean(a, now = Date.now()) {
       else { const m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)/.exec(a.at || ''); if (m) at = +new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]); }
       return at > now && S(a.text) ? { type: 'remind', at, text: S(a.text) } : null;
     }
+    case 'trick': return TRICK.some(x => x[0] === a.q) ? { type: 'trick', q: a.q } : null;
+    case 'market': return { type: 'signal', k: 'state' };
+    case 'gold': return { type: 'trade', d: { k: 'gold' }, q: '' };
     case 'channels': return { type: 'channels', q: S(a.q) };
     case 'remember': return S(a.text) ? { type: 'remember', text: S(a.text) } : null;
     case 'dance': case 'joke': case 'riddle': case 'game': case 'sleep': case 'exercise': case 'reminders': return { type: a.type };
