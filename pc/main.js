@@ -13,6 +13,8 @@ app.commandLine.appendSwitch('enable-unsafe-swiftshader'); // videokarta 3D ni e
 app.commandLine.appendSwitch('ignore-gpu-blocklist'); app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 // Nosozlik daftari: faqat ish stolidagi Yordamchi papkasida, internetga chiqmaydi
 const note = (...a) => { try { const d = path.join(app.getPath('desktop'), 'Yordamchi'); if (fs.existsSync(d)) { const f = path.join(d, 'holat.txt'); if (fs.existsSync(f) && fs.statSync(f).size > 2e5) fs.unlinkSync(f); fs.appendFileSync(f, new Date().toLocaleTimeString() + ' ' + a.join(' ') + '\n'); } } catch { } };
+// Kutilmagan xato oyna bo'lib chiqib, qayta ochilishni to'sib qo'ymasin
+process.on('uncaughtException', e => note('kutilmagan', String(e && e.stack || e).slice(0, 400)));
 app.on('child-process-gone', (e, d) => note('jarayon', JSON.stringify(d)));
 
 const send = (ch, x) => win && !win.isDestroyed() && win.webContents.send(ch, x);
@@ -132,6 +134,7 @@ function reminders() {
   win.showInactive(); due.forEach(r => send('reminder', r));
 }
 
+const yopil = () => { quitting = true; clearInterval(drag); app.relaunch({ args: [] }); app.exit(0); };
 // O'zini yangilash: ish stolidagi Yordamchi/app papkasiga yangi versiya to'liq tushsa, nusxalab, qayta ochiladi
 function selfUpdate() {
   try {
@@ -141,7 +144,7 @@ function selfUpdate() {
     if (!(n.v > o.v)) return; const names = Object.keys(n.files);
     if (!names.length || names.some(f => f !== path.basename(f))) return;
     const buf = names.map(f => fs.readFileSync(path.join(src, f))); if (names.some((f, i) => require('crypto').createHash('sha256').update(buf[i]).digest('hex') !== n.files[f])) return; // hali to'liq tushmagan
-    names.forEach((f, i) => fs.writeFileSync(path.join(__dirname, f), buf[i])); fs.writeFileSync(mine, JSON.stringify(n)); data.updated = n.v; save(); note('yangilandi', n.v); app.relaunch({ args: [] }); app.exit(0);
+    names.forEach((f, i) => fs.writeFileSync(path.join(__dirname, f), buf[i])); fs.writeFileSync(mine, JSON.stringify(n)); data.updated = n.v; save(); note('yangilandi', n.v); yopil();
   } catch (e) { note('yangilanmadi', e.message); }
 }
 // Claude ilovasi yopiq bo'lsa ham: yangi versiyani GitHub'dan oladi
@@ -151,7 +154,7 @@ async function netUpdate() {
     if (!app.isPackaged && !process.env.SOYA_TEST) return; const mine = path.join(__dirname, 'versiya.json'); let o = { v: 0 }; try { o = JSON.parse(fs.readFileSync(mine, 'utf8')); } catch { }
     const n = JSON.parse(await (await http(RAW + 'versiya.json?t=' + Math.floor(Date.now() / 6e4))).text()); if (!(n.v > o.v)) return; const names = Object.keys(n.files); if (!names.length || names.some(f => f !== path.basename(f))) return;
     const buf = []; for (const f of names) { const b = Buffer.from(await (await http(RAW + f + '?v=' + n.v)).arrayBuffer()); if (require('crypto').createHash('sha256').update(b).digest('hex') !== n.files[f]) return note('yangilanish: fayl mos emas', f); buf.push(b); }
-    names.forEach((f, i) => fs.writeFileSync(path.join(__dirname, f), buf[i])); fs.writeFileSync(mine, JSON.stringify(n)); data.updated = n.v; save(); note('internetdan yangilandi', n.v); app.relaunch({ args: [] }); app.exit(0);
+    names.forEach((f, i) => fs.writeFileSync(path.join(__dirname, f), buf[i])); fs.writeFileSync(mine, JSON.stringify(n)); data.updated = n.v; save(); note('internetdan yangilandi', n.v); yopil();
   } catch (e) { note('internetdan yangilanmadi', e.message); }
 }
 app.whenReady().then(() => {
@@ -179,7 +182,7 @@ app.whenReady().then(() => {
   // Birinchi bo'sh tugmalar birikmasini oladi (ba'zilari boshqa dasturlarda band bo'ladi)
   HOTKEY = ['Control+Alt+Space', 'Control+Shift+Space', 'Alt+Shift+S', 'Control+Alt+F9'].find(k => { try { return globalShortcut.register(k, () => { win.showInactive(); send('voice'); }); } catch { return false; } }) || '';
   note('ovoz tugmasi', HOTKEY || 'yoq'); menu(); const hk = HOTKEY.replace('Control', 'Ctrl').replace('Space', 'Probel'); win.webContents.once('did-finish-load', () => send('hotkey', hk)); send('hotkey', hk);
-  setInterval(() => { if (win.isVisible()) send('cursor', screen.getCursorScreenPoint()); }, 70);
+  setInterval(() => { if (!win.isDestroyed() && win.isVisible()) send('cursor', screen.getCursorScreenPoint()); }, 70);
   setInterval(reminders, 1000); setTimeout(selfUpdate, 4000); setInterval(selfUpdate, 15000); setTimeout(netUpdate, 25000); setInterval(netUpdate, 36e5);
   if (data.updated) { delete data.updated; save(); setTimeout(() => send('say', 'Yangilandim! Yangi narsalarni sinab ko\'ring.'), 5000); }
   let busy = 0; // tinimsiz ishlangan daqiqa
