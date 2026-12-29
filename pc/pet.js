@@ -6,10 +6,10 @@ const rest = () => weak ? 'weak' : asleep ? 'sleep' : 'idle';
 function act(m, ms) { mode = m; Body.act(m); pet.className = 'hit ' + m; busyUntil = ms ? Date.now() + ms : 0; }
 function prop(e, ms = 7000) { $('prop').textContent = ''; void $('prop').offsetWidth; $('prop').textContent = e || ''; clearTimeout(propT); if (e) propT = setTimeout(() => $('prop').textContent = '', ms); }
 function fx(e, n = 8) { for (let i = 0; i < n; i++) setTimeout(() => { const s = document.createElement('i'); s.textContent = e; s.style.left = 60 + Math.random() * 210 + 'px'; s.style.bottom = 40 + Math.random() * 80 + 'px'; $('fx').append(s); setTimeout(() => s.remove(), 1700); }, i * 230); }
-function say(text, { m = 'talk', ms, btns = [], keep, mute, voice: loud } = {}) {
-  if (((Talk.active && !keep) || loud) && !mute && st.hasVoice && st.voice) Talk.speak(text);
+function say(text, { m = 'talk', ms, btns = [], keep, mute, voice: loud, aloud } = {}) {
+  if (((Talk.active && !keep) || loud) && !mute && st.hasVoice && st.voice) Talk.speak(aloud || text);
   ms = ms || Math.min(22000, 3500 + text.length * 65);
-  $('text').textContent = text; $('text').scrollTop = 0; $('btns').replaceChildren(...btns.map(([l, f]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = l; b.onclick = f; return b; }));
+  $('text').textContent = text; $('text').className = text.length > 300 ? 'uzun' : ''; $('text').scrollTop = 0; $('btns').replaceChildren(...btns.map(([l, f]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = l; b.onclick = f; return b; }));
   $('bubble').hidden = true; void $('bubble').offsetWidth; $('bubble').hidden = false; Body.fit(); clearTimeout(hideT);
   if (!keep) hideT = setTimeout(hush, ms);
   act(m, Math.min(ms, m === 'talk' ? 3500 : 7000));
@@ -17,7 +17,7 @@ function say(text, { m = 'talk', ms, btns = [], keep, mute, voice: loud } = {}) 
 const hush = () => { $('bubble').hidden = true; };
 const quiet = () => !$('panel').hidden || !$('setup').hidden || !$('sig').hidden || Talk.active;
 
-const CHIPS = [["📈 Kanallarim", "Kanallarim qalay"], ["🎵 Qo'shiq", "Qo'shiq qo'y"], ["📊 Bozor", "Bozor qanday"], ["💵 Kurs", "Valyuta kursi"], ["🌤️ Ob-havo", "Ob-havo"], ["😄 Hazil", "Hazil ayt"], ["❓ Topishmoq", "Topishmoq"], ["🎮 O'yin", "O'yin"], ["⏰ Eslatma", "eslat"], ["🌐 Tarjima", "tarjima"]];
+const CHIPS = [["📈 Kanallarim", "Kanallarim qalay"], ["🎵 Qo'shiq", "Qo'shiq qo'y"], ["📊 Oltin analizi", "Oltinni analiz qil"], ["💵 Kurs", "Valyuta kursi"], ["🌤️ Ob-havo", "Ob-havo"], ["😄 Hazil", "Hazil ayt"], ["❓ Topishmoq", "Topishmoq"], ["🎮 O'yin", "O'yin"], ["⏰ Eslatma", "eslat"], ["🌐 Tarjima", "tarjima"]];
 $('chips').append(...CHIPS.map(([l, q]) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = l; b.onclick = () => run(q); return b; }));
 function openPanel(greet = true) { asleep = false; $('setup').hidden = true; $('panel').hidden = false; Body.fit(); api.focus(); setTimeout(() => $('in').focus(), 60); if (greet && $('bubble').hidden) say('Eshitaman!', { ms: 4000 }); }
 const closePanel = () => { $('sig').hidden = true; $('panel').hidden = true; $('setup').hidden = true; };
@@ -57,7 +57,7 @@ async function exec(p) {
     case 'dance': prop('🎧', 12000); fx('🎶', 14); say('Mana, qarang!', { m: 'dance' }); busyUntil = Date.now() + 12000; return;
     case 'currency': if (r = await ask('currency', p)) { prop('💵'); say(r.text); } return;
     case 'calc': prop('🧮'); return say(p.value === null ? "Nolga bo'lib bo'lmaydi." : (p.expr ? p.expr + ' = ' : 'Javob: ') + p.value.toLocaleString('ru-RU', { maximumFractionDigits: 8 }));
-    case 'signal': if (p.k === 'setup') return sigset(); r = await ask('signal', p); if (!r) return; if (r.needTd) return say("Bozorni kuzatishim uchun bepul ma'lumot kaliti kerak.", { ms: 30000, btns: [['Sozlash', sigset]] }); prop('📊', 15000); return say(r.text, { ms: 60000 });
+    case 'signal': if (p.k === 'setup') return sigset(); r = await ask('signal', p); if (!r) return; if (r.needTd) return say("Bozorni kuzatishim uchun bepul ma'lumot kaliti kerak.", { ms: 30000, btns: [['Sozlash', sigset]] }); prop('📊', 15000); if (p.k === 'tahlil' && !Talk.active) closePanel(); return say(r.text, { ms: 120000, aloud: r.aloud });
     case 'trade': r = await api.do('trade', p); if (!r || r.error) return say(ERR[(r && r.error) || 'svc']); prop('📊', 15000); return say(r.text, { ms: 60000 });
     case 'channels': r = await ask('channels', p); if (!r) return; if (r.needKey) return say("Kanallaringizni ko'rishim uchun YouTube kaliti kerak. Bu bepul.", { ms: 30000, btns: [['Kalit olish', () => api.do('ytpage')], ['Kalitni qo\'yish', settings]] }); prop('📈'); return say(r.text, { ms: 60000 });
     case 'weather': if (r = await ask('weather', p)) weather(r); return;
@@ -145,9 +145,9 @@ async function sigSave() {
     st = await api.set({ tdkey: td, tgkey: tg }); if ((td && !st.hasTd) || (tg && !st.hasTg)) throw 0; $('sTd').value = $('sTg').value = ''; return ok || (tg ? 'Telegram tokenini saqladim.' : '');
   } catch { sgMsg("Saqlab bo'lmadi. Soyani qayta ishga tushirib ko'ring.", 'bad'); return null; } finally { sinash = false; }
 }
-$('sig').onsubmit = async e => { e.preventDefault(); if (!$('sTd').value.trim() && !$('sTg').value.trim()) return sgMsg("Hali kalit qo'yilmagan. Saytdan nusxalab, \"Qo'yish\"ni bosing.", 'bad'); const t = await sigSave(); if (t === null) return; closePanel(); say(t + (st.hasTd ? ' "Bozor qanday" deb so\'rang.' : ''), { m: 'happy', ms: 15000 }); };
+$('sig').onsubmit = async e => { e.preventDefault(); if (!$('sTd').value.trim() && !$('sTg').value.trim()) return sgMsg("Hali kalit qo'yilmagan. Saytdan nusxalab, \"Qo'yish\"ni bosing.", 'bad'); const t = await sigSave(); if (t === null) return; closePanel(); say(t + (st.hasTd ? ' Grafikni o\'qib, tahlilini hozir aytaman.' : ''), { m: 'happy', ms: 15000 }); };
 $('tgGo').onclick = async () => { if (await sigSave() === null) return; sgMsg('Guruhni qidiryapman…'); const r = await api.do('tgfind'); if (r.title) { closePanel(); st.tg = r.title; say(`"${r.title}" guruhiga ulandim, sinov xabarini yubordim.`, { m: 'happy' }); mood('clap'); } else sgMsg(r.no === 'token' ? 'Avval bot tokenini qo\'ying.' : r.no === 'guruh' ? 'Guruhni topolmadim. Botni guruhga qo\'shib, guruhga bitta xabar yozing va qaytadan bosing.' : 'Telegram javob bermadi. Tokenni tekshiring.', 'bad'); };
-api.on('signal', t => { asleep = false; prop('📊', 60000); beep(); say(t, { ms: 90000, voice: true }); });
+api.on('signal', t => { asleep = false; prop('📊', 60000); beep(); const o = typeof t === 'string' ? { text: t } : t; if (o.text.length > 300 && !$('in').value) closePanel(); say(o.text, { ms: 180000, voice: true, aloud: o.aloud }); });
 
 // Ovoz: bir marta bosilsa yozadi, yana bosilsa yuboradi
 $('mic').onclick = voice;

@@ -149,7 +149,7 @@ function clean(a, now = Date.now()) {
       return at > now && S(a.text) ? { type: 'remind', at, text: S(a.text) } : null;
     }
     case 'trick': return TRICK.some(x => x[0] === a.q) ? { type: 'trick', q: a.q } : null;
-    case 'market': return { type: 'signal', k: 'state' };
+    case 'market': return { type: 'signal', k: 'tahlil' };
     case 'gold': return { type: 'trade', d: { k: 'gold' }, q: '' };
     case 'channels': return { type: 'channels', q: S(a.q) };
     case 'remember': return S(a.text) ? { type: 'remember', text: S(a.text) } : null;
