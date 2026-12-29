@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, net, globalShortcut, powerMonitor, nativeImage, dialog, safeStorage, session } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, net, globalShortcut, powerMonitor, nativeImage, dialog, safeStorage, session, clipboard } = require('electron');
 const path = require('path'), fs = require('fs'), { spawn } = require('child_process');
 const { context, parseAll, best, site } = require('./brain');
 const W = 340, H = 640; let HOTKEY = '';
@@ -214,6 +214,7 @@ ipcMain.on('drag', (e, on) => {
   const c = screen.getCursorScreenPoint(), b = win.getBounds(), ox = c.x - b.x, oy = c.y - b.y;
   drag = setInterval(() => { const q = screen.getCursorScreenPoint(); place(q.x - ox, q.y - oy); }, 16);
 });
+app.on('web-contents-created', (e, w) => w.on('context-menu', (e, p) => { if (p.isEditable) Menu.buildFromTemplate([{ label: "Qo'yish", role: 'paste' }, { label: 'Nusxalash', role: 'copy', enabled: p.editFlags.canCopy }, { label: 'Hammasini belgilash', role: 'selectAll' }]).popup(); }));
 ipcMain.handle('do', async (e, type, a) => {
   try {
     switch (type) {
@@ -228,6 +229,8 @@ ipcMain.handle('do', async (e, type, a) => {
       }
       case 'signal': return await sgText(a.k);
       case 'tgfind': { if (!data.tgkey) return { no: 'token' }; const c = await svc.tgFind(); if (!c) return { no: 'guruh' }; data.tg = c; save(); await svc.tgSend(c.id, 'Salom! Men Soya. Oltin bo\'yicha shart bajarilsa, shu yerga yozaman. Bu ta\'lim uchun xabar, savdo maslahati emas.'); return { title: c.title }; }
+      case 'nusxa': return { t: clipboard.readText().slice(0, 400) };
+      case 'tdtest': { const p = await svc.tdTest(String(a.key)); note('bozor kaliti', 'ishladi'); return { price: p }; }
       case 'tdpage': open('https://twelvedata.com/register'); return {};
       case 'tgpage': open('https://t.me/BotFather'); return {};
       case 'trade': return { text: a.d && a.d.k === 'gold' ? await svc.gold() : require('./treyding').say(a.d, a.q) };

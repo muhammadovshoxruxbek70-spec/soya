@@ -112,17 +112,41 @@ api.on('state', s => { st = s; look(); });
 const look = () => { Talk.sync(); Body.walk(st.walk); Body.look(st.char === 'ninja' && !st.image); if ($('bars').dataset.c !== st.char) { $('bars').innerHTML = CHAR(st.char).svg; $('bars').dataset.c = st.char; } $('custom').hidden = !st.image; $('bars').style.display = st.image ? 'none' : ''; if (st.image) $('custom').src = st.image; };
 
 function settings() { $('panel').hidden = true; hush(); $('setup').hidden = false; Body.fit(); $('sName').value = st.name; $('sCity').value = st.city; $('sKey').value = ''; $('sKey').placeholder = st.hasKey ? 'saqlangan' : 'ixtiyoriy'; $('sYt').value = ''; $('sYt').placeholder = st.hasYt ? 'saqlangan' : 'ixtiyoriy'; $('delKey').hidden = !st.hasKey && !st.hasYt; api.focus(); }
-$('setup').onsubmit = async e => { e.preventDefault(); try { st = await api.set({ name: $('sName').value, city: $('sCity').value, key: $('sKey').value, ykey: $('sYt').value }); closePanel(); say('Saqladim!', { m: 'happy' }); } catch { say('Kalitni saqlab bo\'lmadi.'); } };
+$('setup').onsubmit = async e => { e.preventDefault(); for (const k of ['sKey', 'sYt']) { const v = toza($(k).value); $(k).value = v; if (['td', 'tg'].includes(kimniki(v))) { $(k).value = ''; sigset(); $(kimniki(v) === 'td' ? 'sTd' : 'sTg').value = v; return sgMsg('Bu kalitning joyi shu yer ekan, o\'tkazib qo\'ydim. "Saqlash"ni bosing.'); } } try { st = await api.set({ name: $('sName').value, city: $('sCity').value, key: $('sKey').value, ykey: $('sYt').value }); closePanel(); say('Saqladim!', { m: 'happy' }); } catch { say('Kalitni saqlab bo\'lmadi.'); } };
 $('sNo').onclick = closePanel; $('getKey').onclick = e => { e.preventDefault(); api.do('keypage'); };
 $('getYt').onclick = e => { e.preventDefault(); api.do('ytpage'); };
 $('delKey').onclick = async e => { e.preventDefault(); st = await api.set({ removeKey: true }); closePanel(); say('Kalit o\'chirildi.'); };
 
 // Signal sozlamalari
-function sigset() { closePanel(); hush(); $('sig').hidden = false; $('sTd').value = $('sTg').value = ''; $('sTd').placeholder = st.hasTd ? 'saqlangan' : 'kalit'; $('sTg').placeholder = st.hasTg ? 'saqlangan' : 'ixtiyoriy'; $('tgNow').textContent = st.tg ? 'Ulangan: ' + st.tg : ''; Body.fit(); api.focus(); }
-api.on('sigset', sigset); $('gNo').onclick = closePanel; $('getTd').onclick = e => { e.preventDefault(); api.do('tdpage'); }; $('getTg').onclick = e => { e.preventDefault(); api.do('tgpage'); };
-const sigSave = async () => { st = await api.set({ tdkey: $('sTd').value, tgkey: $('sTg').value }); };
-$('sig').onsubmit = async e => { e.preventDefault(); try { await sigSave(); closePanel(); say('Saqladim! "Bozor qanday" deb so\'rang.', { m: 'happy' }); } catch { say('Saqlab bo\'lmadi.'); } };
-$('tgGo').onclick = async () => { await sigSave(); const r = await api.do('tgfind'); closePanel(); if (r.title) { st.tg = r.title; say(`"${r.title}" guruhiga ulandim, sinov xabarini yubordim.`, { m: 'happy' }); mood('clap'); } else say(r.no === 'token' ? 'Avval bot tokenini qo\'ying.' : r.no === 'guruh' ? 'Guruhni topolmadim. Botni guruhga qo\'shib, qaytadan bosing.' : 'Telegram javob bermadi. Tokenni tekshiring.'); };
+const toza = s => { const x = String(s || '').replace(/[\s"'`\u200b-\u200d\ufeff\u00a0]/g, '').replace(/^.*?(?:api_?key|token)[=:]/i, ''); return x; };
+/** Kalitning shakliga qarab kimniki ekanini aytadi */
+const kimniki = s => /^[0-9a-f]{32}$/i.test(s) ? 'td' : /^\d{6,}:[\w-]{30,}$/.test(s) ? 'tg' : /^(AIza|AQ\.)/.test(s) ? 'gemini' : /^sk-ant-/.test(s) ? 'claude' : '';
+const sgMsg = (t, c = '') => { $('sgMsg').textContent = t; $('sgMsg').className = c; Body.fit(); };
+// Yozilgan, lekin hali saqlanmagan kalit oyna qayta ochilganda ham joyida turadi
+function sigset() { closePanel(); hush(); $('sig').hidden = false; $('sTd').placeholder = st.hasTd ? 'saqlangan' : 'kalit'; $('sTg').placeholder = st.hasTg ? 'saqlangan' : 'ixtiyoriy'; $('tgNow').textContent = st.tg ? 'Ulangan: ' + st.tg : ''; sgMsg(''); api.focus(); }
+api.on('sigset', sigset); $('gNo').onclick = () => { $('sTd').value = $('sTg').value = ''; closePanel(); }; $('getTd').onclick = e => { e.preventDefault(); api.do('tdpage'); }; $('getTg').onclick = e => { e.preventDefault(); api.do('tgpage'); };
+for (const b of document.querySelectorAll('.qoy')) b.onclick = async e => { e.preventDefault(); const r = await api.do('nusxa'), v = toza(r.t); if (!v || v.length > 300) return sgMsg("Avval kalitni saytdan nusxalang, keyin shu tugmani bosing.", 'bad'); $(b.dataset.to).value = v; joyla(); sgMsg('Qo\'yildi. Endi "Saqlash"ni bosing.'); };
+/** Adashib boshqa maydonga qo'yilgan kalitni o'z joyiga o'tkazadi */
+function joyla() { let a = toza($('sTd').value), b = toza($('sTg').value); if (kimniki(a) === 'tg' && !b) { b = a; a = ''; } else if (kimniki(b) === 'td' && !a) { a = b; b = ''; } else if (kimniki(a) === 'tg' && kimniki(b) === 'td') [a, b] = [b, a]; $('sTd').value = a; $('sTg').value = b; return [a, b]; }
+let sinash = false;
+/** Avval kalitni haqiqiy so'rov bilan sinaydi, ishlasa saqlaydi. Xabar matnini yoki null qaytaradi */
+async function sigSave() {
+  if (sinash) return null; const [td, tg] = joyla(); let ok = '';
+  if (['gemini', 'claude'].includes(kimniki(td))) { sgMsg("Bu AI kaliti ekan. Bu yerga twelvedata.com saytidan olingan kalit kerak.", 'bad'); return null; }
+  if (tg && kimniki(tg) !== 'tg') { sgMsg("Telegram tokeni bunday bo'lmaydi. BotFather bergan tokenni to'liq nusxalang yoki maydonni bo'sh qoldiring.", 'bad'); return null; }
+  sinash = true;
+  try {
+    if (td) {
+      sgMsg('Kalitni tekshiryapman…'); const r = await api.do('tdtest', { key: td });
+      if (r.error && [400, 401, 403].includes(r.code)) { sgMsg("Twelve Data bu kalitni tanimadi. Saytda API Keys bo'limidan kalitni to'liq nusxalab, qaytadan qo'ying.", 'bad'); return null; }
+      if (r.error && r.code === 404) { sgMsg("Kalit to'g'ri, lekin tarifida oltin ochiq emas ekan.", 'bad'); return null; }
+      ok = r.price ? `Kalit ishladi, oltin hozir ${r.price} dollar.` : r.code === 429 ? "Kalitni saqladim. Hozir bir daqiqalik limit to'lgan, birozdan keyin ishlaydi." : r.error === 'net' ? "Kalitni saqladim, lekin internet yo'qligi uchun tekshirolmadim." : "Kalitni saqladim, lekin Twelve Data hozir javob bermadi, tekshirolmadim.";
+    }
+    st = await api.set({ tdkey: td, tgkey: tg }); if ((td && !st.hasTd) || (tg && !st.hasTg)) throw 0; $('sTd').value = $('sTg').value = ''; return ok || (tg ? 'Telegram tokenini saqladim.' : '');
+  } catch { sgMsg("Saqlab bo'lmadi. Soyani qayta ishga tushirib ko'ring.", 'bad'); return null; } finally { sinash = false; }
+}
+$('sig').onsubmit = async e => { e.preventDefault(); if (!$('sTd').value.trim() && !$('sTg').value.trim()) return sgMsg("Hali kalit qo'yilmagan. Saytdan nusxalab, \"Qo'yish\"ni bosing.", 'bad'); const t = await sigSave(); if (t === null) return; closePanel(); say(t + (st.hasTd ? ' "Bozor qanday" deb so\'rang.' : ''), { m: 'happy', ms: 15000 }); };
+$('tgGo').onclick = async () => { if (await sigSave() === null) return; sgMsg('Guruhni qidiryapman…'); const r = await api.do('tgfind'); if (r.title) { closePanel(); st.tg = r.title; say(`"${r.title}" guruhiga ulandim, sinov xabarini yubordim.`, { m: 'happy' }); mood('clap'); } else sgMsg(r.no === 'token' ? 'Avval bot tokenini qo\'ying.' : r.no === 'guruh' ? 'Guruhni topolmadim. Botni guruhga qo\'shib, guruhga bitta xabar yozing va qaytadan bosing.' : 'Telegram javob bermadi. Tokenni tekshiring.', 'bad'); };
 api.on('signal', t => { asleep = false; prop('📊', 60000); beep(); say(t, { ms: 90000, voice: true }); });
 
 // Ovoz: bir marta bosilsa yozadi, yana bosilsa yuboradi
@@ -135,12 +159,12 @@ let clicks = [], over = null, down = null, dragging = false;
 addEventListener('mousemove', e => {
   const h = !!(e.target.closest && e.target.closest('.hit')) || !!down;
   if (h !== over) { over = h; api.mouse(h); }
-  if (down && !dragging && Math.hypot(e.screenX - down.x, e.screenY - down.y) > 5) { dragging = true; api.drag(true); hush(); closePanel(); act('jump'); Body.hold(true); }
+  if (down && !dragging && Math.hypot(e.screenX - down.x, e.screenY - down.y) > 5) { dragging = true; api.drag(true); hush(); if ($('setup').hidden && $('sig').hidden) closePanel(); act('jump'); Body.hold(true); }
 });
 pet.addEventListener('pointerdown', e => { if (e.button) return; down = { x: e.screenX, y: e.screenY }; pet.setPointerCapture(e.pointerId); });
-const release = click => { if (!down) return; down = null; if (dragging) { dragging = false; api.drag(false); act(rest()); api.geo().then(g => { Body.set(g); Body.hold(false); }); } else if (click) { const n = Date.now(); clicks = [...clicks.filter(c => n - c < 2200), n]; if (clicks.length >= 4) { clicks = []; closePanel(); say(pick(["Voy, qitig'im keldi!", 'Ha-ha, bo\'ldi-bo\'ldi!', 'Hoy, kulib yubordim-ku!']), { ms: 2800 }); mood('laugh'); } else if ($('panel').hidden) { fx('✨', 3); openPanel(); } else { closePanel(); hush(); } } };
+const release = click => { if (!down) return; down = null; if (dragging) { dragging = false; api.drag(false); act(rest()); api.geo().then(g => { Body.set(g); Body.hold(false); }); } else if (click && (!$('setup').hidden || !$('sig').hidden)) api.focus(); else if (click) { const n = Date.now(); clicks = [...clicks.filter(c => n - c < 2200), n]; if (clicks.length >= 4) { clicks = []; closePanel(); say(pick(["Voy, qitig'im keldi!", 'Ha-ha, bo\'ldi-bo\'ldi!', 'Hoy, kulib yubordim-ku!']), { ms: 2800 }); mood('laugh'); } else if ($('panel').hidden) { fx('✨', 3); openPanel(); } else { closePanel(); hush(); } } };
 pet.addEventListener('pointerup', () => release(true)); pet.addEventListener('pointercancel', () => release(false)); addEventListener('blur', () => release(false));
-addEventListener('contextmenu', e => { e.preventDefault(); if (e.target.closest('#pet')) api.menu(); });
+addEventListener('contextmenu', e => { if (e.target.closest('input')) return; e.preventDefault(); if (e.target.closest('#pet')) api.menu(); });
 
 setInterval(() => {
   if (busyUntil && Date.now() > busyUntil) act(rest());

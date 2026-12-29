@@ -97,6 +97,8 @@ Ob-havo, kurs va kanal raqamlarini o'zing aytma, action qo'y. Ro'yxatda yo'q ish
   };
   // Shamlar: Twelve Data (bepul kalit bilan). Vaqt UTC
   S.candles = async (iv, n) => { const r = await getJson(`https://api.twelvedata.com/time_series?symbol=${enc('XAU/USD')}&interval=${iv}&outputsize=${n}&timezone=UTC&apikey=${enc(settings().tdkey)}`, 20000); if (r.status === 'error' || !Array.isArray(r.values)) throw new Error('HTTP ' + (r.code || 500) + ' twelvedata ' + String(r.message || '').replace(settings().tdkey, '***').slice(0, 120)); return r.values.map(v => ({ t: Date.parse(v.datetime.replace(' ', 'T') + (v.datetime.length > 10 ? 'Z' : 'T00:00:00Z')), o: +v.open, h: +v.high, l: +v.low, c: +v.close })).filter(b => b.c > 0).reverse(); };
+  // Kalitni saqlashdan oldin bitta kichik so'rov bilan sinash
+  S.tdTest = async k => { const r = await getJson(`https://api.twelvedata.com/time_series?symbol=${enc('XAU/USD')}&interval=1h&outputsize=1&timezone=UTC&apikey=${enc(k)}`, 15000); if (r.status === 'error' || !Array.isArray(r.values) || !r.values[0]) throw new Error('HTTP ' + (r.code || 500) + ' twelvedata'); return fmt(+r.values[0].close); };
   const tg = (m, b) => postJson(`https://api.telegram.org/bot${settings().tgkey}/${m}`, b, {});
   S.tgSend = (chat, text) => tg('sendMessage', { chat_id: chat, text });
   /** Bot qo'shilgan oxirgi guruhni topadi */

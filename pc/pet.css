@@ -49,3 +49,5 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2.5px solid #1f
 .d3 #cv{display:block}.d3 #bars,.d3 #custom,.d3 #shadow{display:none!important}.d3 #pet{width:92px;left:124px;height:172px;animation:none!important}
 .d3 #prop{right:42px;bottom:96px;font-size:42px}
 .under #stage{top:0;bottom:auto}.under #top{top:266px;bottom:auto;flex-direction:column-reverse}
+
+#sgMsg:empty{display:none}#sgMsg{font-size:13px;margin:6px 0;color:#26324a}#sgMsg.bad{color:#b3261e}#sgMsg.ok{color:#0f6a63}.qoy{flex:none}

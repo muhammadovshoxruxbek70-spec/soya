@@ -18,10 +18,11 @@
     <div class="row end"><button type="button" id="sNo">Bekor</button><button class="main">Saqlash</button></div>
   </form>
   <form id="sig" class="hit" hidden autocomplete="off">
-    <label>Bozor ma'lumoti kaliti (Twelve Data) <input id="sTd" type="password"></label>
+    <label>Bozor ma'lumoti kaliti (Twelve Data) <span class="row"><input id="sTd" type="password"><button type="button" class="qoy" data-to="sTd">Qo'yish</button></span></label>
     <small><a href="#" id="getTd">Bepul kalit olish</a></small>
-    <label>Telegram bot tokeni <input id="sTg" type="password"></label>
+    <label>Telegram bot tokeni <span class="row"><input id="sTg" type="password"><button type="button" class="qoy" data-to="sTg">Qo'yish</button></span></label>
     <small><a href="#" id="getTg">BotFather'ni ochish</a> <span id="tgNow"></span></small>
+    <div id="sgMsg" role="status"></div>
     <div class="row end"><button type="button" id="gNo">Yopish</button><button type="button" id="tgGo">Guruhga ulash</button><button class="main">Saqlash</button></div>
   </form>
 </div>
