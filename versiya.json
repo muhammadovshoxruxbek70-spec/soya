@@ -1,6 +1,6 @@
 {
- "code": 12,
- "name": "4.0",
- "sha256": "085ea4b2840bd80f398d5aa03c1c80f0d7c0b5d6d7e57d0bde8697ca88390533",
- "note": "Telefonni ovoz bilan boshqarish"
+ "code": 13,
+ "name": "4.1",
+ "sha256": "28a637bf368bde1a186a0e39a9dcfeb291088883b691de05b251dc0cb1934b0b",
+ "note": "Oltin tahlili va yurishini o'chirib yoqish"
 }
