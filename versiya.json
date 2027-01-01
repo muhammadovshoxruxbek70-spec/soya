@@ -1,6 +1,6 @@
 {
- "code": 13,
- "name": "4.1",
- "sha256": "28a637bf368bde1a186a0e39a9dcfeb291088883b691de05b251dc0cb1934b0b",
- "note": "Oltin tahlili va yurishini o'chirib yoqish"
+ "code": 14,
+ "name": "4.2",
+ "sha256": "4ead884cd41795c6d40615c1f52a7e1bfe3f4e43cc5ff1070ee3cbe5bc9629eb",
+ "note": "Chizilgan grafikli oltin tahlili"
 }
