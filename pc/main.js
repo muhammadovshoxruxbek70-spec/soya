@@ -30,6 +30,7 @@ const http = async (url, o = {}, again = true) => {
 const svc = require('./services')({
   getJson: async (u, ms) => (await http(u, ms ? { ms } : {}, !ms)).json(), getText: async u => (await http(u)).text(),
   postJson: async (u, b, h, ms) => (await http(u, { ms, method: 'POST', headers: { 'content-type': 'application/json', ...h }, body: JSON.stringify(b) }, !ms)).json(),
+  postRaw: async (u, b, type) => (await http(u, { ms: 40000, method: 'POST', headers: { 'content-type': type }, body: b }, false)).json(),
   settings: () => ({ city: data.city, key: key(), ckey: dec('ckey'), ykey: dec('ykey'), tdkey: dec('tdkey'), tgkey: dec('tgkey') }),
 });
 // Ish stoli va Pusk menyusidagi nomlar bo'yicha ochadi, topilmasa mashhur saytni ochadi
@@ -56,25 +57,28 @@ setTimeout(kanalYoz, 60e3); setInterval(kanalYoz, 3 * 36e5);
 // ——— Signal kuzatuvchi ———
 const SG = require('./signal'), sg = { m5: [], h1: [], m: null, err: '', job: null };
 const merge = (a, b, n) => { const m = new Map(a.map(x => [x.t, x])); for (const x of b) m.set(x.t, x); return [...m.values()].sort((x, y) => x.t - y.t).slice(-n); };
-async function yubor(text, say = true, aloud) { if (say && data.sigOn !== false) send('signal', { text, aloud }); if (data.tg && data.tgkey) try { await svc.tgSend(data.tg.id, text); } catch (e) { note('telegram', e.message); } }
+const rasm = async ch => Buffer.from((await win.webContents.executeJavaScript('CHIZ(' + JSON.stringify(ch) + ')')).split(',')[1], 'base64');
+async function tgGa(text, ch) { if (!ch) return svc.tgSend(data.tg.id, text); let png; try { png = await rasm(ch); } catch (e) { note('grafik', e.message); return svc.tgSend(data.tg.id, text); } return svc.tgPhoto(data.tg.id, png, text); }
+async function yubor(text, say = true, aloud, ch) { if (say && data.sigOn !== false) send('signal', { text, aloud, ch }); if (data.tg && data.tgkey) try { await tgGa(text, ch); } catch (e) { note('telegram', e.message); } }
 // Yuklanish ketayotgan bo'lsa, ikkinchi so'rov o'shani kutadi
 const kuzat = force => sg.job || (sg.job = kuzatish(force === true).finally(() => { sg.job = null; }));
-const TH = () => SG.tahlil(sg.m, sg.m5, sg.h1, Date.now());
+/** yangi: foydalanuvchiga ko'rsatiladigan tahlil. Oldingi rejani tekshiradi va yangisini yozib qo'yadi */
+const TH = async yangi => { const now = Date.now(), old = data.reja && sg.m5.length && data.reja.at >= sg.m5[0].t ? SG.sinov(data.reja, sg.m5, now) : '', x = SG.tahlil(sg.m, old, await svc.news(now)); if (now - sg.m.t > 36e5) { x.text = 'Bozor hozir yopiq, oxirgi holat.\n' + x.text; x.aloud = 'Bozor hozir yopiq. ' + x.aloud; } if (yangi && !['ochiq', 'kutyapti'].includes(old)) { data.reja = SG.reja(sg.m); save(); } else if (yangi && old === 'kutyapti' && (sg.m.d !== data.reja.d)) { data.reja = SG.reja(sg.m); save(); } return { ...x, ch: SG.chizma(sg.m, sg.m5) }; };
 async function kuzatish(force) {
   if (!data.tdkey || (data.sigOn === false && !force)) return; const now = Date.now(), d = new Date(now), wd = d.getUTCDay(), h = d.getUTCHours(); if (sg.m && (wd === 6 || (wd === 5 && h >= 22) || (wd === 0 && h < 22))) return;
   try {
-    const lh = sg.h1.length ? sg.h1[sg.h1.length - 1].t : 0; if (now - lh >= SG.HR) sg.h1 = merge(sg.h1, await svc.candles('1h', lh ? 60 : 5000), 5200); const l5 = sg.m5.length ? sg.m5[sg.m5.length - 1].t : 0; sg.m5 = merge(sg.m5, await svc.candles('5min', l5 && now - l5 < 6e6 ? 30 : 700), 900); sg.err = '';
+    const lh = sg.h1.length ? sg.h1[sg.h1.length - 1].t : 0; if (now - lh >= SG.HR) sg.h1 = merge(sg.h1, await svc.candles('1h', lh ? 60 : 5000), 5200); const l5 = sg.m5.length ? sg.m5[sg.m5.length - 1].t : 0; sg.m5 = merge(sg.m5, await svc.candles('5min', l5 && now - l5 < 6e6 ? 30 : 900), 900); sg.err = '';
     const m = SG.look(sg.m5, sg.h1, now); if (!m) { sg.err = 'kam'; note('bozor', 'shamlar yetmadi', sg.m5.length, sg.h1.length); return; } if (!sg.m) note('bozor', 'tahlil tayyor', sg.m5.length, sg.h1.length); sg.m = m; if (data.sigOn === false) return; data.sig = data.sig || [];
     for (const s of SG.track(data.sig, sg.m5, now)) await yubor(`Oldingi signal (${SG.HIST[s.k].n}, ${s.d > 0 ? 'yuqoriga' : 'pastga'}): ${SG.res(s)}.`);
-    for (const s of m.sig) { if (now - s.at > 15 * 6e4 || data.sig.some(q => q.k === s.k && (q.r === undefined || q.at === s.at))) continue; data.sig.push(s); await yubor(SG.msg(s)); } data.sig = data.sig.slice(-200); save();
-    // O'zi tahlil aytadi: birinchi marta darrov, keyin ish kunlari 13:00 va 18:00 da
-    const L = new Date(now), hh = L.getHours(), id = L.toDateString() + ' ' + hh; if (now - m.t < 3 * 36e5 && (!data.th || ([13, 18].includes(hh) && wd > 0 && wd < 6 && data.th !== id))) { data.th = id; save(); const x = TH(); await yubor(x.text, true, x.aloud); }
+    for (const s of m.sig) { if (now - s.at > 15 * 6e4 || data.sig.some(q => q.k === s.k && (q.r === undefined || q.at === s.at))) continue; await yubor(SG.msg(s, data.sig), true, undefined, SG.chizma(m, sg.m5)); data.sig.push(s); } data.sig = data.sig.slice(-200); save();
+    // O'zi tahlil aytadi: birinchi marta darrov, keyin ish kunlari 13:00 va 17:00 da
+    const L = new Date(now), hh = L.getHours(), id = L.toDateString() + ' ' + hh; if (now - m.t < 3 * 36e5 && (!data.th || ([13, 17].includes(hh) && wd > 0 && wd < 6 && data.th !== id))) { data.th = id; save(); const x = await TH(true); await yubor(x.text, true, x.aloud, x.ch); }
   } catch (e) { sg.err = e.message; note('signal', e.message); }
 }
 /** Har 5 daqiqalik sham yopilgach, 8 soniyadan keyin */
 (function navbat() { setTimeout(() => { kuzat(); navbat(); }, SG.M5 - (Date.now() % SG.M5) + 8000); })(); setTimeout(kuzat, 20000);
-const sgText = async k => { if (!data.tdkey) return { needTd: true }; if (k === 'why') return { text: SG.why((data.sig || []).slice(-1)[0]) }; if (k === 'stats') return { text: SG.stats(data.sig || []) }; if (!sg.m || Date.now() - sg.m.t > 7 * 6e4) await kuzat(true); if (sg.m && k === 'tahlil') return TH(); return { text: !sg.m && sg.err ? (/HTTP (401|403)/.test(sg.err) ? "Bozor ma'lumoti kaliti ishlamadi yoki bepul tarifida oltin ochiq emas." : /HTTP 429/.test(sg.err) ? "Bepul ma'lumot limiti tugadi, birozdan keyin so'rang." : /ULANISH/.test(sg.err) ? "Internetga ulanolmadim, bozor ma'lumoti kelmadi." : "Bozor ma'lumotini ololmadim, birozdan keyin so'rang.") : SG.state(sg.m) }; };
-const sgExtra = q => sg.m && /bozor|oltin|signal|trend|savdo|narx|stop|kirish|anali|tahlil/i.test(q) ? `\nHozirgi bozor (faqat shunga tayan): ${TH().text}\nOxirgi signal: ${SG.why((data.sig || []).slice(-1)[0])}` : '';
+const sgText = async k => { if (!data.tdkey) return { needTd: true }; if (k === 'why') return { text: SG.why((data.sig || []).slice(-1)[0]) }; if (k === 'stats') return { text: SG.stats(data.sig || []) }; if (!sg.m || Date.now() - sg.m.t > 7 * 6e4) await kuzat(true); if (sg.m) return TH(true); return { text: !sg.m && sg.err ? (/HTTP (401|403)/.test(sg.err) ? "Bozor ma'lumoti kaliti ishlamadi yoki bepul tarifida oltin ochiq emas." : /HTTP 429/.test(sg.err) ? "Bepul ma'lumot limiti tugadi, birozdan keyin so'rang." : /ULANISH/.test(sg.err) ? "Internetga ulanolmadim, bozor ma'lumoti kelmadi." : "Bozor ma'lumotini ololmadim, birozdan keyin so'rang.") : SG.state(sg.m) }; };
+const sgExtra = async q => sg.m && /bozor|oltin|signal|trend|savdo|narx|stop|kirish|anali|tahlil/i.test(q) ? `\nHozirgi bozor (faqat shunga tayan): ${(await TH()).text}\nOxirgi signal: ${SG.why((data.sig || []).slice(-1)[0])}` : '';
 function menu() {
   const t = (label, k) => ({ label, type: 'checkbox', checked: !!data[k], click: () => { data[k] = !data[k]; save(); if (k === 'watch') watch(); if (k === 'noShot') win.setContentProtection(!!data.noShot); send('state', publicState()); menu(); } });
   const m = Menu.buildFromTemplate([
@@ -232,13 +236,14 @@ ipcMain.handle('do', async (e, type, a) => {
       case 'translate': return { text: await svc.translate(a.text, a.to) };
       case 'ask': {
         if (!data.key && !data.ckey) return await svc.ask(a.q);
-        let r; try { r = await svc.chat(a.q, { extra: sgExtra(a.q), history: data.history, facts: data.facts, reminders: data.reminders, name: data.name }); } catch (e) { note('xato ask', e.message); if (!/HTTP (400|401|403)/.test(e.message) && /\b(nima|kim|haqida|degani|qayerda|qachon)\b/i.test(a.q)) { const w = await svc.ask(a.q).catch(() => null); if (w && w.text) return { text: 'AI hozir band ekan, Vikipediyada shunday yozilgan: ' + w.text }; } throw e; }
+        let r; try { r = await svc.chat(a.q, { extra: await sgExtra(a.q), history: data.history, facts: data.facts, reminders: data.reminders, name: data.name }); } catch (e) { note('xato ask', e.message); if (!/HTTP (400|401|403)/.test(e.message) && /\b(nima|kim|haqida|degani|qayerda|qachon)\b/i.test(a.q)) { const w = await svc.ask(a.q).catch(() => null); if (w && w.text) return { text: 'AI hozir band ekan, Vikipediyada shunday yozilgan: ' + w.text }; } throw e; }
         data.history.push({ r: 'user', t: a.q }, { r: 'model', t: JSON.stringify({ reply: r.text, actions: r.actions }) }); data.history = data.history.slice(-16); save();
         return r;
       }
       case 'signal': return await sgText(a.k);
-      case 'tgfind': { if (!data.tgkey) return { no: 'token' }; const c = await svc.tgFind(); if (!c) return { no: 'guruh' }; data.tg = c; save(); await svc.tgSend(c.id, 'Salom! Men Soya. Oltin bo\'yicha shart bajarilsa, shu yerga yozaman. Bu ta\'lim uchun xabar, savdo maslahati emas.'); if (sg.m) await svc.tgSend(c.id, TH().text); return { title: c.title }; }
+      case 'tgfind': { if (!data.tgkey) return { no: 'token' }; const c = await svc.tgFind(); if (!c) return { no: 'guruh' }; data.tg = c; save(); await svc.tgSend(c.id, 'Salom! Men Soya. Oltin bo\'yicha shart bajarilsa, shu yerga yozaman. Bu ta\'lim uchun xabar, savdo maslahati emas.'); if (sg.m) { const x = await TH(); await tgGa(x.text, x.ch); } return { title: c.title }; }
       case 'nusxa': return { t: clipboard.readText().slice(0, 400) };
+      case 'katta': { const p = path.join(app.getPath('userData'), 'tahlil.png'); fs.writeFileSync(p, Buffer.from(String(a.png).split(',')[1], 'base64')); await shell.openPath(p); return {}; }
       case 'tdtest': { const p = await svc.tdTest(String(a.key)); note('bozor kaliti', 'ishladi'); return { price: p }; }
       case 'tdpage': open('https://twelvedata.com/register'); return {};
       case 'tgpage': open('https://t.me/BotFather'); return {};
@@ -256,7 +261,7 @@ ipcMain.handle('do', async (e, type, a) => {
       case 'wakebin': return { b: fs.readFileSync(path.join(__dirname, 'wake.bin')).toString('base64') };
       case 'tts': return { b: await svc.tts(a.text) };
       // Ovoz bir marta yuboriladi: bitta so'rovda ham eshitadi, ham javob beradi
-      case 'voice': { if (data.ckey) return { heard: (await svc.gemini([{ text: 'Audiodagi o\'zbekcha gapni lotin yozuvida aynan yozib ber. Faqat matn. Gap bo\'lmasa: -' }, { inline_data: { mime_type: 'audio/wav', data: a.wav } }])).trim() }; const t0 = Date.now(), r = await svc.chat('', { next: a.next, extra: sgExtra('bozor'), history: data.history, facts: data.facts, reminders: data.reminders, name: data.name }, a.wav); note('javob', Date.now() - t0 + ' ms'); if (r.heard && r.heard !== '-') { data.history.push({ r: 'user', t: r.heard }, { r: 'model', t: JSON.stringify({ reply: r.text, actions: r.actions }) }); data.history = data.history.slice(-16); save(); } return { heard: r.heard, r }; }
+      case 'voice': { if (data.ckey) return { heard: (await svc.gemini([{ text: 'Audiodagi o\'zbekcha gapni lotin yozuvida aynan yozib ber. Faqat matn. Gap bo\'lmasa: -' }, { inline_data: { mime_type: 'audio/wav', data: a.wav } }])).trim() }; const t0 = Date.now(), r = await svc.chat('', { next: a.next, extra: await sgExtra('bozor'), history: data.history, facts: data.facts, reminders: data.reminders, name: data.name }, a.wav); note('javob', Date.now() - t0 + ' ms'); if (r.heard && r.heard !== '-') { data.history.push({ r: 'user', t: r.heard }, { r: 'model', t: JSON.stringify({ reply: r.text, actions: r.actions }) }); data.history = data.history.slice(-16); save(); } return { heard: r.heard, r }; }
       case 'hear': return { text: await svc.gemini([{ text: 'Audiodagi o\'zbekcha gapni lotin yozuvida aynan yozib ber. Faqat matn. Gap bo\'lmasa: -' }, { inline_data: { mime_type: 'audio/wav', data: a.wav } }]) };
     }
   } catch (err) {

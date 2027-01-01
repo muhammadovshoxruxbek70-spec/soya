@@ -5,7 +5,7 @@ const fmt = n => { const [a, b] = String(Math.round(n * 100) / 100).split('.'); 
 const WMO = c => c === 0 ? ['☀️', 'ochiq'] : c <= 2 ? ['🌤️', 'biroz bulutli'] : c === 3 ? ['☁️', 'bulutli'] : c <= 48 ? ['🌫️', 'tuman'] : c <= 67 || (c >= 80 && c <= 82) ? ['🌧️', 'yomg\'ir'] : c <= 77 || c === 85 || c === 86 ? ['❄️', 'qor'] : ['⛈️', 'momaqaldiroq'];
 
 const K = require('./kanal'), TR = require('./treyding');
-module.exports = ({ getJson, getText, postJson, settings }) => {
+module.exports = ({ getJson, getText, postJson, postRaw, settings }) => {
   const S = {};
   let rates = null, ratesAt = 0, src = '';
   S.currency = async ({ code, amount, reverse, mult = 1 }) => {
@@ -102,6 +102,10 @@ Ob-havo, kurs va kanal raqamlarini o'zing aytma, action qo'y. Ro'yxatda yo'q ish
   const tg = (m, b) => postJson(`https://api.telegram.org/bot${settings().tgkey}/${m}`, b, {});
   S.tgSend = (chat, text) => tg('sendMessage', { chat_id: chat, text });
   /** Bot qo'shilgan oxirgi guruhni topadi */
+  S.tgPhoto = (chat, png, text) => { const b = '----soya' + Date.now(), P = (n, v) => Buffer.from(`--${b}\r\ncontent-disposition: form-data; name="${n}"\r\n\r\n${v}\r\n`); return postRaw(`https://api.telegram.org/bot${settings().tgkey}/sendPhoto`, Buffer.concat([P('chat_id', chat), P('caption', text.slice(0, 1000)), Buffer.from(`--${b}\r\ncontent-disposition: form-data; name="photo"; filename="oltin.png"\r\ncontent-type: image/png\r\n\r\n`), png, Buffer.from(`\r\n--${b}--\r\n`)]), 'multipart/form-data; boundary=' + b); };
+  // AQSHning kuchli yangiliklari (haftalik taqvim). Topilmasa, tahlil yangiliksiz chiqadi
+  let nw = [], nwAt = 0; const NM = [[/non-?farm/i, "AQSH ish o'rinlari (NFP)"], [/cpi/i, 'AQSH inflyatsiyasi (CPI)'], [/ppi/i, 'AQSH ishlab chiqarish narxlari (PPI)'], [/federal funds|fomc statement|rate decision/i, 'Fed foiz qarori'], [/fomc.*minutes/i, 'Fed majlisi bayonnomasi'], [/press conference|powell|fed chair/i, 'Fed rahbari nutqi'], [/gdp/i, "AQSH iqtisodiy o'sishi (GDP)"], [/unemployment claims/i, 'AQSH ishsizlik arizalari'], [/unemployment/i, 'AQSH ishsizligi'], [/retail sales/i, 'AQSH chakana savdosi'], [/pce/i, 'AQSH PCE inflyatsiyasi'], [/pmi|ism/i, 'AQSH ishbilarmonlik faolligi']];
+  S.news = async now => { if (now - nwAt > 4 * 36e5) { nwAt = now; try { const r = await getJson('https://nfs.faireconomy.media/ff_calendar_thisweek.json', 8000); if (Array.isArray(r)) nw = r.filter(x => x.country === 'USD' && x.impact === 'High').map(x => ({ t: Date.parse(x.date), n: (NM.find(q => q[0].test(x.title)) || [0, String(x.title).slice(0, 40)])[1] })).filter(x => x.t); } catch { nwAt = now - 3.5 * 36e5; } } const l = nw.filter(x => x.t > now - 18e5 && x.t < now + 12 * 36e5).sort((a, b) => a.t - b.t).slice(0, 2); return l.map(x => `${new Date(x.t).toTimeString().slice(0, 5)} da ${x.n}`).join(', ') + (l.length ? '. O\'sha payt narx keskin sakraydi.' : ''); };
   S.tgFind = async () => { const r = await tg('getUpdates', { allowed_updates: ['message', 'my_chat_member', 'channel_post'] }); const c = (r.result || []).map(u => (u.my_chat_member && ['member', 'administrator'].includes(u.my_chat_member.new_chat_member.status) && u.my_chat_member.chat) || (u.message && u.message.chat) || (u.channel_post && u.channel_post.chat)).filter(x => x && x.type !== 'private').pop(); return c ? { id: c.id, title: c.title } : null; };
   // Oltin narxi: ikkita kalitsiz manba
   S.gold = async () => { let v; try { v = (await getJson('https://api.gold-api.com/price/XAU', 6000)).price; } catch { v = (await getJson('https://xaus.com/api/v1/spot', 6000)).spot_usd_oz; } if (!(v > 0)) throw new Error('narx yo\'q'); return `Oltin hozir bir unsiyasi ${fmt(v)} dollar atrofida. Brokeringizdagi narx biroz farq qilishi mumkin.`; };
